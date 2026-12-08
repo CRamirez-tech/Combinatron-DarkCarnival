@@ -1,0 +1,65 @@
+#--------------------------------------------------------------------
+# Docker (no incorporar en el repositorio)
+#--------------------------------------------------------------------
+docker/
+Dockerfile
+Dockerfile.*
+docker-compose.yml
+docker-compose.*.yml
+compose.yml
+compose.yaml
+.dockerignore
+
+#--------------------------------------------------------------------
+# CodeIgniter 4 & PHP
+#--------------------------------------------------------------------
+/vendor/
+/builds/
+.env
+.env.*
+!.env.example
+/composer.phar
+.phpunit.result.cache
+.php-cs-fixer.cache
+/phpunit.xml
+/tests/_output/
+
+# Writable runtime files
+/writable/cache/*
+!/writable/cache/index.html
+!/writable/cache/.htaccess
+
+/writable/debugbar/*
+!/writable/debugbar/index.html
+!/writable/debugbar/.htaccess
+
+/writable/logs/*
+!/writable/logs/index.html
+!/writable/logs/.htaccess
+
+/writable/session/*
+!/writable/session/index.html
+!/writable/session/.htaccess
+
+/writable/uploads/*
+!/writable/uploads/index.html
+!/writable/uploads/.htaccess
+
+#--------------------------------------------------------------------
+# Node / Front-end
+#--------------------------------------------------------------------
+/node_modules/
+
+#--------------------------------------------------------------------
+# OS & IDEs
+#--------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+*.swp
+*.swo
+*~
