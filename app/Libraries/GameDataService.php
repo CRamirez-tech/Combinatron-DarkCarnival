@@ -32,6 +32,8 @@ class GameDataService
     private string $dataDir;
     private string $cacheFile;
     private string $imagesDir;
+    private string $imagesPublicPath;
+    private bool $enableCache;
     private VdfParser $parser;
     private Kv3Parser $kv3Parser;
 
@@ -43,11 +45,26 @@ class GameDataService
 
     public function __construct(?string $dataDir = null, ?string $cacheFile = null)
     {
-        $this->dataDir   = rtrim($dataDir ?? (ROOTPATH . 'extraido'), '/\\');
-        $this->cacheFile = $cacheFile ?? (WRITEPATH . 'cache' . DIRECTORY_SEPARATOR . 'combinatron_catalog.json');
-        $this->imagesDir = ROOTPATH . 'public' . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'game' . DIRECTORY_SEPARATOR . 'panorama' . DIRECTORY_SEPARATOR . 'images';
-        $this->parser    = new VdfParser();
-        $this->kv3Parser = new Kv3Parser();
+        /** @var \Config\Combinatron $cfg */
+        $cfg = config('Combinatron');
+
+        $this->dataDir          = $this->resolvePath($dataDir ?? $cfg->dataDir, ROOTPATH);
+        $this->cacheFile        = $this->resolvePath($cacheFile ?? $cfg->cacheFile, WRITEPATH . 'cache' . DIRECTORY_SEPARATOR);
+        $this->imagesDir        = $this->resolvePath($cfg->imagesDir, ROOTPATH);
+        $this->imagesPublicPath = trim($cfg->imagesPublicPath, '/');
+        $this->enableCache      = $cfg->enableCache;
+        $this->parser           = new VdfParser();
+        $this->kv3Parser        = new Kv3Parser();
+    }
+
+    private function resolvePath(string $path, string $baseDir): string
+    {
+        $trimmed = rtrim($path, '/\\');
+        // Absolute Unix (/...) or Windows (C:\... or \\...) path
+        if (str_starts_with($trimmed, '/') || preg_match('/^[A-Za-z]:[\/\\\\]/', $trimmed) === 1 || str_starts_with($trimmed, '\\\\')) {
+            return $trimmed;
+        }
+        return rtrim($baseDir, '/\\') . DIRECTORY_SEPARATOR . ltrim($trimmed, '/\\');
     }
 
     /**
@@ -63,7 +80,7 @@ class GameDataService
 
         $signature = $this->computeSourceSignature();
 
-        if (! $forceRefresh && is_file($this->cacheFile)) {
+        if (! $forceRefresh && $this->enableCache && is_file($this->cacheFile)) {
             $raw = file_get_contents($this->cacheFile);
             if ($raw !== false) {
                 $decoded = json_decode($raw, true);
@@ -75,7 +92,9 @@ class GameDataService
         }
 
         $catalog = $this->buildCatalog($signature);
-        $this->writeCache($catalog);
+        if ($this->enableCache) {
+            $this->writeCache($catalog);
+        }
         $this->memoryCatalog = $catalog;
 
         return $catalog;
@@ -1617,7 +1636,7 @@ class GameDataService
                 continue;
             }
             $rel = str_replace('\\', '/', substr($file->getPathname(), $baseLen));
-            $this->iconIndex[strtolower($rel)] = 'assets/game/panorama/images/' . $rel;
+            $this->iconIndex[strtolower($rel)] = $this->imagesPublicPath . '/' . $rel;
         }
 
         return $this->iconIndex;
