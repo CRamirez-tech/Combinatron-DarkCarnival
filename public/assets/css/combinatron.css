@@ -50,7 +50,7 @@ body {
 }
 
 code {
-    font-family: 'Cascadia Code', Consolas, 'Courier New', monospace;
+    font-family: ui-monospace, Consolas, 'Courier New', monospace;
     font-size: 0.85em;
 }
 
