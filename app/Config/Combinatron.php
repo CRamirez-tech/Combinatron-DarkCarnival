@@ -41,4 +41,29 @@ class Combinatron extends BaseConfig
      * Enable or disable JSON catalog caching in writable/cache/.
      */
     public bool $enableCache = true;
+
+    /**
+     * Password protecting the manual game-files upload endpoint (/admin/update & /api/admin/upload).
+     * Inject via `.env` as `combinatron.adminPassword = 'your-secret'` or env var `COMBINATRON_ADMIN_PASSWORD`.
+     * Leave empty to keep the upload endpoint disabled.
+     */
+    public string $adminPassword = '';
+
+    /**
+     * Resolve the configured admin password, supporting both CodeIgniter's
+     * `combinatron.adminPassword` and standard Docker env var `COMBINATRON_ADMIN_PASSWORD`.
+     */
+    public function resolveAdminPassword(): string
+    {
+        if (trim($this->adminPassword) !== '') {
+            return $this->adminPassword;
+        }
+
+        $fallback = env('COMBINATRON_ADMIN_PASSWORD');
+        if (is_string($fallback) && trim($fallback) !== '') {
+            return $fallback;
+        }
+
+        return '';
+    }
 }

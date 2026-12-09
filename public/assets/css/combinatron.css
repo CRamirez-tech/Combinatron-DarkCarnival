@@ -452,7 +452,8 @@ code {
     border: 1px solid transparent;
 }
 
-.badge-craftable { background: var(--gold-bg); color: var(--gold); border-color: rgba(234, 179, 8, 0.3); }
+.badge-craftable   { background: var(--gold-bg); color: var(--gold); border-color: rgba(234, 179, 8, 0.3); }
+.badge-base-recipe { background: var(--sky-bg); color: var(--sky); border-color: rgba(56, 189, 248, 0.32); }
 .badge-antique   { background: var(--amber-bg); color: var(--amber); border-color: rgba(245, 158, 11, 0.3); }
 .badge-tome      { background: var(--sky-bg); color: var(--sky); border-color: rgba(56, 189, 248, 0.3); }
 .badge-tool      { background: var(--purple-bg); color: var(--purple); border-color: rgba(168, 85, 247, 0.3); }
@@ -1358,6 +1359,10 @@ code {
     border-color: rgba(234, 179, 8, 0.55);
 }
 
+.gtree-node-card.is-base-recipe {
+    border-color: rgba(56, 189, 248, 0.5);
+}
+
 .gtree-node-card.is-antique {
     border-color: rgba(245, 158, 11, 0.8);
     background: linear-gradient(160deg, rgba(245, 158, 11, 0.12), var(--bg-card) 65%);
@@ -1454,10 +1459,11 @@ code {
     display: inline-block;
 }
 
-.dot-antique   { background: var(--amber); }
-.dot-craftable { background: var(--gold); }
-.dot-owned     { background: var(--emerald); }
-.dot-base      { background: #64748b; }
+.dot-antique     { background: var(--amber); }
+.dot-craftable   { background: var(--gold); }
+.dot-base-recipe { background: var(--sky); }
+.dot-owned       { background: var(--emerald); }
+.dot-base        { background: #64748b; }
 
 .legend-tip {
     margin-left: auto;

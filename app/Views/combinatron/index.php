@@ -34,7 +34,7 @@
             <article class="kpi-card kpi-gold" data-jump-tab="items" data-jump-filter="craftable">
                 <span class="kpi-label">Recetas Activas</span>
                 <strong class="kpi-value" id="kpiCraftables"><?= esc((string) ($summary['activeCraftables'] ?? $summary['craftableRecipes'] ?? 0)) ?></strong>
-                <span class="kpi-sub"><?= esc((string) ($summary['craftableRecipes'] ?? 0)) ?> totales · <?= esc((string) ($summary['inactiveCraftables'] ?? 0)) ?> inactivas</span>
+                <span class="kpi-sub" id="kpiCraftablesSub"><?= esc((string) ($summary['customActiveCraftables'] ?? 0)) ?> evento · <?= esc((string) ($summary['baseActiveCraftables'] ?? 0)) ?> tienda</span>
             </article>
             <article class="kpi-card kpi-amber" data-jump-tab="antiques">
                 <span class="kpi-label">🏆 Logro Antigüedades</span>
@@ -105,6 +105,7 @@
                 <div class="filter-pills" id="itemCategoryPills">
                     <button type="button" class="pill active" data-filter="all">Todas las categorías</button>
                     <button type="button" class="pill" data-filter="craftable">Combinables</button>
+                    <button type="button" class="pill" data-filter="base-recipe">🛒 Tienda Dota 2</button>
                     <button type="button" class="pill" data-filter="antique">Antigüedades</button>
                     <button type="button" class="pill" data-filter="tome">Tomos</button>
                     <button type="button" class="pill" data-filter="tool">Sockets / Utilidad</button>
@@ -148,6 +149,12 @@
                                 <button type="button" class="pill active" data-active="active">✓ Activas en evento</button>
                                 <button type="button" class="pill" data-active="all">Todas</button>
                                 <button type="button" class="pill" data-active="inactive">⊘ Inactivas</button>
+                            </div>
+
+                            <div class="filter-pills" id="combinerOriginPills" role="group" aria-label="Filtrar por origen de receta">
+                                <button type="button" class="pill active" data-origin="all">Todas las recetas</button>
+                                <button type="button" class="pill" data-origin="custom">❖ Dark Carnival</button>
+                                <button type="button" class="pill" data-origin="base">🛒 Tienda Dota 2</button>
                             </div>
 
                             <div class="filter-pills" id="combinerAntiquePills" role="group" aria-label="Filtrar por antigüedad">
@@ -194,7 +201,8 @@
 
                         <div class="gtree-legend">
                             <span><i class="legend-dot dot-antique"></i> Antigüedad</span>
-                            <span><i class="legend-dot dot-craftable"></i> Combinable</span>
+                            <span><i class="legend-dot dot-craftable"></i> Dark Carnival</span>
+                            <span><i class="legend-dot dot-base-recipe"></i> Tienda Dota 2</span>
                             <span><i class="legend-dot dot-owned"></i> En tu inventario</span>
                             <span><i class="legend-dot dot-base"></i> Componente base</span>
                             <span class="legend-tip">Haz clic en un nodo para explorar su árbol o en <strong>ℹ</strong> para ver estadísticas.</span>

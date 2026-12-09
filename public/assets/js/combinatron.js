@@ -80,6 +80,7 @@
         ownedComponents: [],
         componentQuery: '',
         combinerActiveFilter: 'active', // 'active' | 'all' | 'inactive'
+        combinerOriginFilter: 'all',    // 'all' | 'custom' | 'base'
         combinerAntiqueFilter: 'all',   // 'all' | 'antique' | 'non-antique'
         combinerHero: '',
         combinerViewMode: 'cards',      // 'cards' | 'tree'
@@ -103,6 +104,7 @@
         btnRefresh: document.getElementById('btnRefresh'),
 
         kpiCraftables: document.getElementById('kpiCraftables'),
+        kpiCraftablesSub: document.getElementById('kpiCraftablesSub'),
         kpiAntiques: document.getElementById('kpiAntiques'),
         kpiAntiquesBar: document.getElementById('kpiAntiquesBar'),
         kpiAntiquesSub: document.getElementById('kpiAntiquesSub'),
@@ -135,6 +137,7 @@
         componentPicker: document.getElementById('componentPicker'),
         combinerCountLabel: document.getElementById('combinerCountLabel'),
         combinerActivePills: document.getElementById('combinerActivePills'),
+        combinerOriginPills: document.getElementById('combinerOriginPills'),
         combinerAntiquePills: document.getElementById('combinerAntiquePills'),
         combinerHeroSelect: document.getElementById('combinerHeroSelect'),
         combinerViewToggle: document.getElementById('combinerViewToggle'),
@@ -301,6 +304,10 @@
             </label>`;
     }
 
+    function isBaseRecipe(item) {
+        return Boolean(item && item.recipe && !item.recipe.obsolete && item.recipe.origin === 'base');
+    }
+
     function renderPriceStack(item) {
         const total = item.totalCost || item.cost || 0;
         const hasRecipe = item.recipe && !item.recipe.obsolete;
@@ -452,6 +459,9 @@
         // Update KPIs
         const s = data.summary || {};
         el.kpiCraftables.textContent = s.activeCraftables ?? s.craftableRecipes ?? 0;
+        if (el.kpiCraftablesSub && s.customActiveCraftables !== undefined && s.baseActiveCraftables !== undefined) {
+            el.kpiCraftablesSub.textContent = `${s.customActiveCraftables} evento · ${s.baseActiveCraftables} tienda`;
+        }
         el.kpiAntiques.textContent = s.activeAntiques ?? s.antiques ?? 0;
         el.kpiRelics.textContent = s.activeRelics ?? s.totalRelics ?? 0;
         el.kpiAffixes.textContent = s.totalAffixes ?? 0;
@@ -517,6 +527,7 @@
             if (hero !== '' && !(item.availableHeroes || []).includes(hero)) return false;
 
             if (f === 'craftable' && (!item.recipe || item.recipe.obsolete)) return false;
+            if (f === 'base-recipe' && !isBaseRecipe(item)) return false;
             if (f === 'antique' && !item.isAntique) return false;
             if (f === 'tome' && !item.isTome) return false;
             if (f === 'tool' && !['tool', 'consumable', 'utility'].includes(item.category)) return false;
@@ -548,7 +559,11 @@
         el.itemsGrid.innerHTML = filtered.map((item) => {
             const badges = [];
             if (item.recipe && !item.recipe.obsolete) {
-                badges.push('<span class="badge badge-craftable">❖ Combinable</span>');
+                if (item.recipe.origin === 'base') {
+                    badges.push('<span class="badge badge-base-recipe">🛒 Tienda Dota 2</span>');
+                } else {
+                    badges.push('<span class="badge badge-craftable">❖ Combinable</span>');
+                }
             }
             if (item.isAntique) {
                 badges.push('<span class="badge badge-antique">★ Antigüedad</span>');
@@ -581,9 +596,10 @@
                     .join('<span class="formula-plus">+</span>');
                 const recCost = item.recipe.cost > 0 ? `<span class="formula-plus">+</span><span class="formula-chip">Receta (${item.recipe.cost}g)</span>` : '';
                 const altHint = item.recipe.paths.length > 1 ? ` <span class="card-subtitle">(+${item.recipe.paths.length - 1} rutas)</span>` : '';
+                const recipeLabel = item.recipe.origin === 'base' ? 'Receta Tienda' : 'Combinación';
                 recipeHtml = `
                     <div class="recipe-preview">
-                        <div class="recipe-preview-label">Combinación${altHint}</div>
+                        <div class="recipe-preview-label">${recipeLabel}${altHint}</div>
                         <div class="formula-chips">${chips}${recCost}</div>
                     </div>`;
             }
@@ -646,15 +662,25 @@
 
         // 2. Component picker list
         const cq = state.componentQuery.trim().toLowerCase();
-        const comps = state.catalog.recipeComponents.filter((c) => {
-            if (!cq) return true;
-            return `${c.name} ${c.id}`.toLowerCase().includes(cq);
-        });
+        const originFilter = state.combinerOriginFilter;
+        const comps = state.catalog.recipeComponents
+            .map((c) => {
+                const count = originFilter === 'custom'
+                    ? (c.usedInCustomCount ?? c.usedInCount)
+                    : (originFilter === 'base' ? (c.usedInBaseCount ?? 0) : c.usedInCount);
+                return { ...c, displayCount: count };
+            })
+            .filter((c) => {
+                if (c.displayCount <= 0) return false;
+                if (!cq) return true;
+                return `${c.name} ${c.id}`.toLowerCase().includes(cq);
+            })
+            .sort((a, b) => (b.displayCount - a.displayCount) || a.name.localeCompare(b.name));
 
         el.componentPicker.innerHTML = comps.map((c) => `
             <button type="button" class="picker-item" data-add-owned="${esc(c.id)}">
                 <span class="picker-item-left">${renderIcon(c.icon, c.name, 'sm')}<span>+ ${esc(c.name)}</span></span>
-                <span class="picker-count">en ${c.usedInCount} receta${c.usedInCount === 1 ? '' : 's'}</span>
+                <span class="picker-count">en ${c.displayCount} receta${c.displayCount === 1 ? '' : 's'}</span>
             </button>`
         ).join('');
 
@@ -671,6 +697,11 @@
             // Filter by event active status
             if (state.combinerActiveFilter === 'active' && !item.activeInEvent) continue;
             if (state.combinerActiveFilter === 'inactive' && item.activeInEvent) continue;
+
+            // Filter by recipe origin (Dark Carnival custom vs Dota 2 shop)
+            const recOrigin = item.recipe.origin || 'custom';
+            if (state.combinerOriginFilter === 'custom' && recOrigin !== 'custom') continue;
+            if (state.combinerOriginFilter === 'base' && recOrigin !== 'base') continue;
 
             // Filter by antique status
             if (state.combinerAntiqueFilter === 'antique' && !item.isAntique) continue;
@@ -726,12 +757,15 @@
         });
 
         const readyCount = results.filter((r) => r.best.complete).length;
+        const originTag = state.combinerOriginFilter === 'custom'
+            ? ' · Dark Carnival'
+            : (state.combinerOriginFilter === 'base' ? ' · Tienda Dota 2' : '');
         const filterTag = state.combinerAntiqueFilter === 'antique'
             ? ' (Antigüedades)'
             : (state.combinerAntiqueFilter === 'non-antique' ? ' (No antigüedades)' : '');
         el.combinerCountLabel.textContent = state.ownedComponents.length === 0
-            ? `${results.length} recetas activas${filterTag}`
-            : `${readyCount} listas para combinar · ${results.length} coincidencias${filterTag}`;
+            ? `${results.length} recetas${originTag}${filterTag}`
+            : `${readyCount} listas para combinar · ${results.length} coincidencias${originTag}${filterTag}`;
 
         const isTreeMode = state.combinerViewMode === 'tree';
         el.combinerGrid.hidden = isTreeMode;
@@ -770,6 +804,10 @@
                     ? `<span class="badge badge-craftable">${best.matched.length}/${best.total} componentes (${pct}%)</span>`
                     : `<span class="badge badge-craftable">${best.total} componentes</span>`);
 
+            const originBadge = item.recipe.origin === 'base'
+                ? '<span class="badge badge-base-recipe">🛒 Tienda Dota 2</span>'
+                : (!item.isAntique ? '<span class="badge badge-craftable">❖ Dark Carnival</span>' : '');
+
             const antiqueBadge = item.isAntique
                 ? '<span class="badge badge-antique">★ Antigüedad</span>'
                 : '';
@@ -782,6 +820,9 @@
                 : '';
 
             const crafted = item.isAntique && isAntiqueCrafted(item.id);
+            const recCostChip = item.recipe.cost > 0
+                ? `<span class="formula-plus">+</span><span class="formula-chip">Receta (${item.recipe.cost.toLocaleString('es-ES')}g)</span>`
+                : '';
 
             return `
                 <article class="combo-card ${best.complete ? 'ready' : ''} ${item.activeInEvent === false ? 'is-inactive' : ''} ${crafted ? 'is-crafted' : ''}" data-open-item="${esc(item.id)}">
@@ -795,9 +836,9 @@
                         </div>
                         ${priceStack}
                     </div>
-                    <div class="badges">${statusBadge}${antiqueBadge}${availBadge}${genHint}</div>
+                    <div class="badges">${statusBadge}${originBadge}${antiqueBadge}${availBadge}${genHint}</div>
                     ${state.ownedComponents.length > 0 ? `<div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>` : ''}
-                    <div class="formula-chips">${chips}</div>
+                    <div class="formula-chips">${chips}${recCostChip}</div>
                     <div class="combo-card-footer">
                         ${item.isAntique
                             ? renderAntiqueCheckbox(item, true)
@@ -844,6 +885,13 @@
                 p.classList.toggle('active', p.dataset.active === 'all');
             });
         }
+        const targetOrigin = targetItem.recipe ? (targetItem.recipe.origin || 'custom') : null;
+        if (targetOrigin && state.combinerOriginFilter !== 'all' && state.combinerOriginFilter !== targetOrigin) {
+            state.combinerOriginFilter = 'all';
+            el.combinerOriginPills.querySelectorAll('.pill').forEach((p) => {
+                p.classList.toggle('active', p.dataset.origin === 'all');
+            });
+        }
         if (
             (state.combinerAntiqueFilter === 'antique' && !targetItem.isAntique) ||
             (state.combinerAntiqueFilter === 'non-antique' && targetItem.isAntique)
@@ -881,9 +929,10 @@
             state.treePathIdx = 0;
         }
 
-        // Populate root selector dropdown (grouped by Antiques vs Other)
+        // Populate root selector dropdown (grouped by Antiques, Dark Carnival, and Dota 2 Shop)
         const antiques = results.filter((r) => r.item.isAntique);
-        const others = results.filter((r) => !r.item.isAntique);
+        const dcOthers = results.filter((r) => !r.item.isAntique && (r.item.recipe?.origin || 'custom') !== 'base');
+        const baseShop = results.filter((r) => !r.item.isAntique && r.item.recipe?.origin === 'base');
         const buildOpts = (list) => list.map(({ item, best }) => {
             const depth = getRecipeDepth(item.id);
             const genMark = depth >= 3 ? ` [${depth} gen.]` : '';
@@ -902,8 +951,11 @@
         if (antiques.length > 0) {
             selectHtml += `<optgroup label="★ Antigüedades (${antiques.length})">${buildOpts(antiques)}</optgroup>`;
         }
-        if (others.length > 0) {
-            selectHtml += `<optgroup label="Otras combinaciones (${others.length})">${buildOpts(others)}</optgroup>`;
+        if (dcOthers.length > 0) {
+            selectHtml += `<optgroup label="❖ Dark Carnival (${dcOthers.length})">${buildOpts(dcOthers)}</optgroup>`;
+        }
+        if (baseShop.length > 0) {
+            selectHtml += `<optgroup label="🛒 Tienda Dota 2 (${baseShop.length})">${buildOpts(baseShop)}</optgroup>`;
         }
         el.treeRootSelect.innerHTML = selectHtml || '<option value="">Sin recetas</option>';
 
@@ -975,8 +1027,10 @@
             }
 
             const classes = ['gtree-node-card'];
+            const isBaseRec = hasRecipe && itemObj?.recipe?.origin === 'base';
             if (isFocal) classes.push('is-focal');
             if (isAntique) classes.push('is-antique');
+            else if (isBaseRec) classes.push('is-base-recipe');
             else if (hasRecipe) classes.push('is-craftable');
             if (ownedMatch) classes.push('is-owned');
             if (itemObj && isAntique && isAntiqueCrafted(itemObj.id)) classes.push('is-crafted');
@@ -984,6 +1038,7 @@
 
             const metaBadges = [];
             if (isAntique) metaBadges.push('<span class="badge badge-antique">★ Antigüedad</span>');
+            else if (isBaseRec) metaBadges.push('<span class="badge badge-base-recipe">🛒 Tienda</span>');
             else if (hasRecipe) metaBadges.push('<span class="badge badge-craftable">❖ Combinable</span>');
             else metaBadges.push('<span class="badge badge-component">Base</span>');
 
@@ -1444,7 +1499,13 @@
         el.drawerRawId.textContent = item.id;
 
         const badges = [];
-        if (item.recipe && !item.recipe.obsolete) badges.push('<span class="badge badge-craftable">❖ Combinable</span>');
+        if (item.recipe && !item.recipe.obsolete) {
+            if (item.recipe.origin === 'base') {
+                badges.push('<span class="badge badge-base-recipe">🛒 Receta Tienda Dota 2</span>');
+            } else {
+                badges.push('<span class="badge badge-craftable">❖ Combinable</span>');
+            }
+        }
         if (item.isAntique) badges.push('<span class="badge badge-antique">★ Antigüedad</span>');
         if (item.isTome) badges.push('<span class="badge badge-tome">📖 Tomo</span>');
         if (item.hasScaling) badges.push('<span class="badge badge-stat">⚡ Escalable</span>');
@@ -1908,6 +1969,13 @@
             if (!pill) return;
             state.combinerActiveFilter = pill.dataset.active;
             el.combinerActivePills.querySelectorAll('.pill').forEach((p) => p.classList.toggle('active', p === pill));
+            renderCombiner();
+        });
+        el.combinerOriginPills.addEventListener('click', (e) => {
+            const pill = e.target.closest('.pill');
+            if (!pill) return;
+            state.combinerOriginFilter = pill.dataset.origin;
+            el.combinerOriginPills.querySelectorAll('.pill').forEach((p) => p.classList.toggle('active', p === pill));
             renderCombiner();
         });
         el.combinerAntiquePills.addEventListener('click', (e) => {

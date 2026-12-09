@@ -113,6 +113,57 @@ class GameDataService
     }
 
     /**
+     * Return the strict whitelist of source filenames consumed from /extraido.
+     *
+     * @return list<string>
+     */
+    public function getAllowedDataFiles(): array
+    {
+        return array_values(self::SOURCE_FILES);
+    }
+
+    /**
+     * Absolute directory path where extracted game data files live.
+     */
+    public function getDataDir(): string
+    {
+        return $this->dataDir;
+    }
+
+    /**
+     * Absolute directory path where extracted game icon files live.
+     */
+    public function getImagesDir(): string
+    {
+        return $this->imagesDir;
+    }
+
+    /**
+     * Inspect presence, size, and last modification timestamp of every expected source file.
+     *
+     * @return list<array{file: string, exists: bool, size: int, updatedAt: string|null}>
+     */
+    public function getSourceFilesStatus(): array
+    {
+        $status = [];
+        foreach (self::SOURCE_FILES as $fileName) {
+            $path = $this->dataDir . DIRECTORY_SEPARATOR . $fileName;
+            $exists = is_file($path);
+            $mtime = $exists ? filemtime($path) : false;
+            $size = $exists ? filesize($path) : false;
+
+            $status[] = [
+                'file'      => $fileName,
+                'exists'    => $exists,
+                'size'      => is_int($size) ? $size : 0,
+                'updatedAt' => is_int($mtime) ? date('c', $mtime) : null,
+            ];
+        }
+
+        return $status;
+    }
+
+    /**
      * Get full detail for a single item, including a recursive crafting tree.
      *
      * @return array<string, mixed>|null
@@ -257,8 +308,9 @@ class GameDataService
         $itemsResult = $this->parseItemsAndRecipes($rawCustomItems, $scalingMap);
         $itemsById = $itemsResult['itemsById'];
 
-        // 3b. Enrich vanilla items with base Dota 2 prices & stats, then compute recursive total costs
+        // 3b. Attach base Dota 2 shop recipes (from items_base.txt), enrich prices & stats, then compute recursive total costs
         $rawBaseItems = $this->loadRootBlock('items_base');
+        $this->attachBaseRecipes($itemsById, $rawBaseItems, $scalingMap);
         $this->enrichItemsWithBaseData($itemsById, $rawBaseItems, $scalingMap);
         $this->computeTotalCosts($itemsById);
 
@@ -334,13 +386,25 @@ class GameDataService
         $recipeComponents = [];
         foreach ($itemsById as $item) {
             if ($item['usedIn'] !== []) {
+                $usedInCustom = 0;
+                $usedInBase = 0;
+                foreach ($item['usedIn'] as $u) {
+                    if (($u['recipeOrigin'] ?? 'custom') === 'base') {
+                        $usedInBase++;
+                    } else {
+                        $usedInCustom++;
+                    }
+                }
                 $recipeComponents[] = [
-                    'id'          => $item['id'],
-                    'name'        => $item['name'],
-                    'icon'        => $item['icon'],
-                    'category'    => $item['category'],
-                    'source'      => $item['source'],
-                    'usedInCount' => count($item['usedIn']),
+                    'id'                => $item['id'],
+                    'name'              => $item['name'],
+                    'icon'              => $item['icon'],
+                    'category'          => $item['category'],
+                    'source'            => $item['source'],
+                    'activeInEvent'     => $item['activeInEvent'],
+                    'usedInCount'       => count($item['usedIn']),
+                    'usedInCustomCount' => $usedInCustom,
+                    'usedInBaseCount'   => $usedInBase,
                 ];
             }
         }
@@ -354,6 +418,8 @@ class GameDataService
         // Summary KPIs
         $craftableCount = 0;
         $activeCraftableCount = 0;
+        $customActiveCraftableCount = 0;
+        $baseActiveCraftableCount = 0;
         $antiqueCount = 0;
         $activeAntiqueCount = 0;
         $tomeCount = 0;
@@ -366,6 +432,11 @@ class GameDataService
                 $craftableCount++;
                 if ($it['activeInEvent']) {
                     $activeCraftableCount++;
+                    if (($it['recipe']['origin'] ?? 'custom') === 'base') {
+                        $baseActiveCraftableCount++;
+                    } else {
+                        $customActiveCraftableCount++;
+                    }
                 }
             }
             if ($it['isAntique']) {
@@ -402,9 +473,11 @@ class GameDataService
             'summary'          => [
                 'totalItems'          => count($items),
                 'customItems'         => $customCount,
-                'craftableRecipes'    => $craftableCount,
-                'activeCraftables'    => $activeCraftableCount,
-                'inactiveCraftables'  => $craftableCount - $activeCraftableCount,
+                'craftableRecipes'       => $craftableCount,
+                'activeCraftables'       => $activeCraftableCount,
+                'customActiveCraftables' => $customActiveCraftableCount,
+                'baseActiveCraftables'   => $baseActiveCraftableCount,
+                'inactiveCraftables'     => $craftableCount - $activeCraftableCount,
                 'antiques'            => $antiqueCount,
                 'activeAntiques'      => $activeAntiqueCount,
                 'achievementAntiques' => count($achievementAntiqueIds),
@@ -584,6 +657,7 @@ class GameDataService
 
                 $recipesByResult[$resultId] = [
                     'id'       => (string) $key,
+                    'origin'   => 'custom',
                     'cost'     => (int) ($data['ItemCost'] ?? 0),
                     'obsolete' => (($data['IsObsolete'] ?? '0') === '1'),
                     'paths'    => $paths,
@@ -728,10 +802,11 @@ class GameDataService
                     if (! isset($seenForResult[$compId])) {
                         $seenForResult[$compId] = true;
                         $itemsById[$compId]['usedIn'][] = [
-                            'id'         => $resultId,
-                            'name'       => $resultName,
-                            'recipeCost' => $recipe['cost'],
-                            'category'   => $itemsById[$resultId]['category'],
+                            'id'           => $resultId,
+                            'name'         => $resultName,
+                            'recipeCost'   => $recipe['cost'],
+                            'recipeOrigin' => 'custom',
+                            'category'     => $itemsById[$resultId]['category'],
                         ];
                     }
                 }
@@ -1107,7 +1182,7 @@ class GameDataService
      */
     private function computeSourceSignature(): string
     {
-        $parts = ['v4-achievements'];
+        $parts = ['v5-base-recipes'];
         foreach (self::SOURCE_FILES as $fileName) {
             $path = $this->dataDir . DIRECTORY_SEPARATOR . $fileName;
             if (is_file($path)) {
@@ -1156,6 +1231,184 @@ class GameDataService
         unset($item);
 
         return $antiqueIds;
+    }
+
+    /**
+     * Attach standard Dota 2 shop recipes from items_base.txt for catalog items
+     * that do not already have a custom Dark Carnival recipe, expanding recursively
+     * down to their base purchasable components.
+     *
+     * @param array<string, array<string, mixed>>  $itemsById
+     * @param array<string, mixed>                 $rawBaseItems
+     * @param array<string, array<string, string>> $scalingMap
+     */
+    private function attachBaseRecipes(array &$itemsById, array $rawBaseItems, array $scalingMap): void
+    {
+        if ($rawBaseItems === []) {
+            return;
+        }
+
+        // 1. Index all non-obsolete base Dota 2 recipes by ItemResult
+        $baseRecipesByResult = [];
+        foreach ($rawBaseItems as $key => $data) {
+            if (! is_array($data)) {
+                continue;
+            }
+            $isRecipe = (($data['ItemRecipe'] ?? '0') === '1') || isset($data['ItemRequirements']);
+            if (! $isRecipe || (($data['IsObsolete'] ?? '0') === '1')) {
+                continue;
+            }
+            $resultId = (string) ($data['ItemResult'] ?? '');
+            if ($resultId === '') {
+                continue;
+            }
+
+            $baseCost = (int) ($data['ItemCost'] ?? 0);
+            $extraRecipeCost = 0;
+            $paths = [];
+
+            if (isset($data['ItemRequirements']) && is_array($data['ItemRequirements'])) {
+                foreach ($data['ItemRequirements'] as $reqLine) {
+                    if (! is_string($reqLine)) {
+                        continue;
+                    }
+                    $parts = array_filter(array_map('trim', explode(';', $reqLine)), static fn (string $p): bool => $p !== '');
+                    $path = [];
+                    $pathExtraRecipeCost = 0;
+                    foreach ($parts as $part) {
+                        $isOptional = str_ends_with($part, '*');
+                        $cleanId = rtrim($part, '*');
+                        if ($cleanId === '') {
+                            continue;
+                        }
+                        // Fold referenced recipe scrolls (e.g. item_recipe_dagon in Dagon 2..5) into recipe gold cost
+                        if (str_starts_with($cleanId, 'item_recipe_')) {
+                            $refRecipe = $rawBaseItems[$cleanId] ?? null;
+                            if (is_array($refRecipe) && isset($refRecipe['ItemCost']) && is_numeric($refRecipe['ItemCost'])) {
+                                $pathExtraRecipeCost += (int) $refRecipe['ItemCost'];
+                            }
+                            continue;
+                        }
+                        $path[] = [
+                            'id'       => $cleanId,
+                            'name'     => $this->humanizeItemId($cleanId),
+                            'optional' => $isOptional,
+                        ];
+                    }
+                    if ($path !== []) {
+                        $paths[] = $path;
+                        if ($pathExtraRecipeCost > $extraRecipeCost) {
+                            $extraRecipeCost = $pathExtraRecipeCost;
+                        }
+                    }
+                }
+            }
+
+            if ($paths === []) {
+                continue;
+            }
+
+            $baseRecipesByResult[$resultId] = [
+                'id'       => (string) $key,
+                'origin'   => 'base',
+                'cost'     => $baseCost + $extraRecipeCost,
+                'obsolete' => false,
+                'paths'    => $paths,
+            ];
+        }
+
+        // 2. BFS expand base recipes for every existing item without a custom recipe
+        $queue = [];
+        $queued = [];
+        foreach ($itemsById as $id => $item) {
+            if ($item['recipe'] === null && isset($baseRecipesByResult[$id])) {
+                $queue[] = $id;
+                $queued[$id] = true;
+            }
+        }
+
+        $idx = 0;
+        while ($idx < count($queue)) {
+            $resultId = $queue[$idx++];
+            if (! isset($itemsById[$resultId]) || $itemsById[$resultId]['recipe'] !== null || ! isset($baseRecipesByResult[$resultId])) {
+                continue;
+            }
+
+            $recipe = $baseRecipesByResult[$resultId];
+            $itemsById[$resultId]['recipe'] = $recipe;
+            if (! $itemsById[$resultId]['isAntique'] && ! $itemsById[$resultId]['isTome']) {
+                $itemsById[$resultId]['category'] = 'craftable';
+            }
+
+            $resultName = $itemsById[$resultId]['name'];
+            $seenForResult = [];
+
+            foreach ($recipe['paths'] as $pIdx => $path) {
+                foreach ($path as $cIdx => $comp) {
+                    $compId = $comp['id'];
+
+                    if (! isset($itemsById[$compId])) {
+                        $itemScaling = $scalingMap[$compId] ?? [];
+                        $itemsById[$compId] = [
+                            'id'                  => $compId,
+                            'name'                => $this->humanizeItemId($compId),
+                            'notes'               => 'Componente base de la tienda de Dota 2.',
+                            'source'              => 'vanilla_base_component',
+                            'category'            => 'component',
+                            'isAntique'           => false,
+                            'isTome'              => false,
+                            'tomeAbility'         => null,
+                            'isObsolete'          => false,
+                            'excludeInCraftables' => false,
+                            'cost'                => 0,
+                            'quality'             => null,
+                            'behavior'            => [],
+                            'cooldown'            => null,
+                            'manaCost'            => null,
+                            'castRange'           => null,
+                            'disassemble'         => null,
+                            'texture'             => null,
+                            'icon'                => $this->resolveItemIcon($compId, null, false),
+                            'stats'               => [],
+                            'levelsOverride'      => $this->formatScalingList($itemScaling),
+                            'hasScaling'          => $itemScaling !== [],
+                            'recipe'              => null,
+                            'usedIn'              => [],
+                        ];
+                    }
+
+                    // Keep component display name synchronized with canonical item name
+                    $itemsById[$resultId]['recipe']['paths'][$pIdx][$cIdx]['name'] = $itemsById[$compId]['name'];
+
+                    // Link reverse "usedIn" reference if not already present
+                    if (! isset($seenForResult[$compId])) {
+                        $seenForResult[$compId] = true;
+                        $alreadyLinked = false;
+                        foreach ($itemsById[$compId]['usedIn'] as $existing) {
+                            if ($existing['id'] === $resultId) {
+                                $alreadyLinked = true;
+                                break;
+                            }
+                        }
+                        if (! $alreadyLinked) {
+                            $itemsById[$compId]['usedIn'][] = [
+                                'id'           => $resultId,
+                                'name'         => $resultName,
+                                'recipeCost'   => $recipe['cost'],
+                                'recipeOrigin' => 'base',
+                                'category'     => $itemsById[$resultId]['category'],
+                            ];
+                        }
+                    }
+
+                    // Recursively expand sub-components that also have base Dota 2 recipes
+                    if (! isset($queued[$compId]) && $itemsById[$compId]['recipe'] === null && isset($baseRecipesByResult[$compId])) {
+                        $queue[] = $compId;
+                        $queued[$compId] = true;
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -1948,24 +2201,68 @@ class GameDataService
     private function humanizeItemId(string $id): string
     {
         $special = [
-            'item_pers'             => 'Perseverance',
-            'item_lifesteal'        => 'Morbid Mask',
-            'item_sobi_mask'        => "Sage's Mask",
-            'item_mantle'           => 'Mantle of Intelligence',
-            'item_relic'            => 'Sacred Relic',
-            'item_ancient_janggo'   => 'Drum of Endurance',
-            'item_lesser_crit'      => 'Crystalys',
-            'item_greater_crit'     => 'Daedalus',
-            'item_boots'            => 'Boots of Speed',
-            'item_boots_of_elves'   => 'Band of Elvenskin',
-            'item_ogre_axe'         => 'Ogre Axe',
-            'item_ultimate_orb'     => 'Ultimate Orb',
-            'item_armlet'           => 'Armlet of Mordiggian',
-            'item_assault'          => 'Assault Cuirass',
-            'item_basher'           => 'Skull Basher',
-            'item_dagon_5'          => 'Dagon (Level 5)',
-            'item_necronomicon_3'   => 'Necronomicon (Level 3)',
-            'item_specialists_array'=> "Specialist's Array",
+            'item_pers'                => 'Perseverance',
+            'item_lifesteal'           => 'Morbid Mask',
+            'item_sobi_mask'           => "Sage's Mask",
+            'item_mantle'              => 'Mantle of Intelligence',
+            'item_relic'               => 'Sacred Relic',
+            'item_ancient_janggo'      => 'Drum of Endurance',
+            'item_lesser_crit'         => 'Crystalys',
+            'item_greater_crit'        => 'Daedalus',
+            'item_boots'               => 'Boots of Speed',
+            'item_boots_of_elves'      => 'Band of Elvenskin',
+            'item_ogre_axe'            => 'Ogre Axe',
+            'item_ultimate_orb'        => 'Ultimate Orb',
+            'item_armlet'              => 'Armlet of Mordiggian',
+            'item_assault'             => 'Assault Cuirass',
+            'item_basher'              => 'Skull Basher',
+            'item_berserkers_sabatons' => 'Sabatons of Mordiggian',
+            'item_bfury'               => 'Battle Fury',
+            'item_blight_stone'        => 'Orb of Blight',
+            'item_blink'               => 'Blink Dagger',
+            'item_branches'            => 'Iron Branch',
+            'item_crellas_crozier'     => "Crella's Crozier",
+            'item_cyclone'             => "Eul's Scepter of Divinity",
+            'item_dagon'               => 'Dagon (Level 1)',
+            'item_dagon_2'             => 'Dagon (Level 2)',
+            'item_dagon_3'             => 'Dagon (Level 3)',
+            'item_dagon_4'             => 'Dagon (Level 4)',
+            'item_dagon_5'             => 'Dagon (Level 5)',
+            'item_devastator'          => 'Parasma',
+            'item_eagle'               => 'Eaglesong',
+            'item_famango'             => 'Healing Lotus',
+            'item_gauntlets'           => 'Gauntlets of Strength',
+            'item_ghost'               => 'Ghost Scepter',
+            'item_gloves'              => 'Gloves of Haste',
+            'item_great_famango'       => 'Great Healing Lotus',
+            'item_greater_famango'     => 'Greater Healing Lotus',
+            'item_gungir'              => 'Gleipnir',
+            'item_heart'               => 'Heart of Tarrasque',
+            'item_heavens_halberd'     => "Heaven's Halberd",
+            'item_hydras_breath'       => "Hydra's Breath",
+            'item_invis_sword'         => 'Shadow Blade',
+            'item_manta'               => 'Manta Style',
+            'item_necronomicon_3'      => 'Necronomicon (Level 3)',
+            'item_orchid'              => 'Orchid Malevolence',
+            'item_pipe'                => 'Pipe of Insight',
+            'item_rapier'              => 'Divine Rapier',
+            'item_refresher'           => 'Refresher Orb',
+            'item_ristuls_devotion'    => "Ristul's Devotion",
+            'item_robe'                => 'Robe of the Magi',
+            'item_sheepstick'          => 'Scythe of Vyse',
+            'item_shivas_guard'        => "Shiva's Guard",
+            'item_skadi'               => 'Eye of Skadi',
+            'item_slippers'            => 'Slippers of Agility',
+            'item_specialists_array'   => "Specialist's Array",
+            'item_sphere'              => "Linken's Sphere",
+            'item_travel_boots'        => 'Boots of Travel',
+            'item_travel_boots_2'      => 'Boots of Travel 2',
+            'item_ultimate_scepter'    => "Aghanim's Scepter",
+            'item_ultimate_scepter_2'  => "Aghanim's Blessing",
+            'item_vladmir'             => "Vladmir's Offering",
+            'item_ward_dispenser'      => 'Observer and Sentry Wards',
+            'item_ward_observer'       => 'Observer Ward',
+            'item_ward_sentry'         => 'Sentry Ward',
         ];
 
         if (isset($special[$id])) {

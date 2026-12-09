@@ -33,6 +33,10 @@ combinatron.cacheFile = 'combinatron_catalog.json'
 combinatron.imagesDir = 'public/assets/game/panorama/images'
 combinatron.imagesPublicPath = 'assets/game/panorama/images'
 combinatron.enableCache = true
+# Contraseña para el endpoint de actualización de archivos (/admin/update y /api/admin/upload).
+# Si se deja vacío o comentado, el endpoint permanece deshabilitado por seguridad.
+# También se acepta la variable de entorno COMBINATRON_ADMIN_PASSWORD en Docker.
+# combinatron.adminPassword = ''
 
 #--------------------------------------------------------------------
 # DATABASE (Opcional)

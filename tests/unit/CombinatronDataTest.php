@@ -63,6 +63,15 @@ VDF;
         $this->assertNotNull($trident);
         $this->assertCount(4, $trident['recipe']['paths']);
 
+        // Verify base Dota 2 shop recipe (Crystalys = Claymore + Blades of Attack + 200g recipe)
+        $crystalys = $service->getItemDetail('item_lesser_crit');
+        $this->assertNotNull($crystalys);
+        $this->assertSame('base', $crystalys['recipe']['origin']);
+        $this->assertSame(200, $crystalys['recipe']['cost']);
+        $this->assertSame(2000, $crystalys['totalCost']);
+        $crystalysParts = array_column($crystalys['recipe']['paths'][0], 'id');
+        $this->assertSame(['item_claymore', 'item_blades_of_attack'], $crystalysParts);
+
         // Verify combination finder with duplicate components (2x Bracer -> Vambrace)
         $matches = $service->findCombinationsByComponents(['item_bracer', 'item_bracer']);
         $this->assertGreaterThan(0, $matches['complete']);
@@ -71,6 +80,14 @@ VDF;
             array_filter($matches['results'], static fn (array $row): bool => $row['match']['complete'])
         );
         $this->assertContains('item_dc_vambrace', $readyIds);
+
+        // Verify combination finder for purchasable Dota 2 recipe (Claymore + Blades of Attack -> Crystalys)
+        $critMatches = $service->findCombinationsByComponents(['item_claymore', 'item_blades_of_attack']);
+        $critReadyIds = array_map(
+            static fn (array $row): string => $row['item']['id'],
+            array_filter($critMatches['results'], static fn (array $row): bool => $row['match']['complete'])
+        );
+        $this->assertContains('item_lesser_crit', $critReadyIds);
 
         $service->clearCache();
     }
