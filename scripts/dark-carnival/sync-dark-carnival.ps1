@@ -29,7 +29,7 @@ param(
     [string]$Url = "http://localhost:8080/api/admin/upload",
 
     [Parameter(Mandatory = $false)]
-    [string]$Password = $env:COMBINATRON_ADMIN_PASSWORD,
+    [SecureString]$Password,
 
     [Parameter(Mandatory = $false)]
     [string]$ExtraidoDir = ".\extraido",
@@ -47,13 +47,24 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-if (-not $LocalOnly -and [string]::IsNullOrWhiteSpace($Password)) {
-    $sec = Read-Host "Contrasena de administrador (combinatron.adminPassword)" -AsSecureString
-    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
-    try {
-        $Password = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
-    } finally {
-        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+$adminPassword = ""
+if (-not $LocalOnly) {
+    $securePassword = $Password
+    if ($null -eq $securePassword -or $securePassword.Length -eq 0) {
+        if (-not [string]::IsNullOrWhiteSpace($env:COMBINATRON_ADMIN_PASSWORD)) {
+            $adminPassword = $env:COMBINATRON_ADMIN_PASSWORD
+        } else {
+            $securePassword = Read-Host "Contrasena de administrador (combinatron.adminPassword)" -AsSecureString
+        }
+    }
+
+    if ([string]::IsNullOrEmpty($adminPassword) -and $null -ne $securePassword -and $securePassword.Length -gt 0) {
+        $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
+        try {
+            $adminPassword = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+        } finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+        }
     }
 }
 
@@ -137,7 +148,7 @@ try {
 
     $response = & curl.exe -sS -w "`nHTTP_STATUS:%{http_code}" `
         -X POST $Url `
-        -H ("X-Admin-Password: " + $Password) `
+        -H ("X-Admin-Password: " + $adminPassword) `
         -F ("file=@" + $zipPath)
 
     $text = ($response -join "`n")

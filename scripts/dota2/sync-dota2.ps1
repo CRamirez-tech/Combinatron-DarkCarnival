@@ -36,7 +36,7 @@ param(
     [string]$Url = "http://localhost:8080/api/admin/upload",
 
     [Parameter(Mandatory = $false)]
-    [string]$Password = $env:COMBINATRON_ADMIN_PASSWORD,
+    [SecureString]$Password,
 
     [Parameter(Mandatory = $false)]
     [string]$ExtraidoDir = ".\extraido",
@@ -63,13 +63,24 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-if (-not $LocalOnly -and [string]::IsNullOrWhiteSpace($Password)) {
-    $sec = Read-Host "Contrasena de administrador (combinatron.adminPassword)" -AsSecureString
-    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
-    try {
-        $Password = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
-    } finally {
-        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+$adminPassword = ""
+if (-not $LocalOnly) {
+    $securePassword = $Password
+    if ($null -eq $securePassword -or $securePassword.Length -eq 0) {
+        if (-not [string]::IsNullOrWhiteSpace($env:COMBINATRON_ADMIN_PASSWORD)) {
+            $adminPassword = $env:COMBINATRON_ADMIN_PASSWORD
+        } else {
+            $securePassword = Read-Host "Contrasena de administrador (combinatron.adminPassword)" -AsSecureString
+        }
+    }
+
+    if ([string]::IsNullOrEmpty($adminPassword) -and $null -ne $securePassword -and $securePassword.Length -gt 0) {
+        $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
+        try {
+            $adminPassword = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+        } finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+        }
     }
 }
 
@@ -84,15 +95,15 @@ $dotaFiles = @(
     "dota_patch.json"
 )
 
-function Detect-HighestDotaPatch {
+function Find-HighestDotaPatch {
     param([string]$Text)
     $bestScore = -1
     $bestPatch = $null
-    $matches = [regex]::Matches($Text, 'DOTA_Patch_(\d+)_(\d+)([a-z]?)(?:_|")', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-    if ($matches.Count -eq 0) {
-        $matches = [regex]::Matches($Text, '\b(7)\.(\d{2})([a-z]?)\b')
+    $patchMatches = [regex]::Matches($Text, 'DOTA_Patch_(\d+)_(\d+)([a-z]?)(?:_|")', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if ($patchMatches.Count -eq 0) {
+        $patchMatches = [regex]::Matches($Text, '\b(7)\.(\d{2})([a-z]?)\b')
     }
-    foreach ($m in $matches) {
+    foreach ($m in $patchMatches) {
         $maj = [int]$m.Groups[1].Value
         $min = [int]$m.Groups[2].Value
         $let = $m.Groups[3].Value.ToLowerInvariant()
@@ -106,14 +117,14 @@ function Detect-HighestDotaPatch {
     return $bestPatch
 }
 
-function Upload-ZipBatch {
+function Send-ZipBatch {
     param([string]$ZipFilePath, [string]$Label)
     $kb = [math]::Round((Get-Item $ZipFilePath).Length / 1KB, 1)
     Write-Host ("Subiendo lote [{0}] ({1} KB) a {2}..." -f $Label, $kb, $Url) -ForegroundColor Cyan
 
     $response = & curl.exe -sS -w "`nHTTP_STATUS:%{http_code}" `
         -X POST $Url `
-        -H ("X-Admin-Password: " + $Password) `
+        -H ("X-Admin-Password: " + $adminPassword) `
         -F ("file=@" + $ZipFilePath)
 
     $text = ($response -join "`n")
@@ -239,13 +250,13 @@ try {
     if (-not $detectedPatch) {
         $pnFile = Join-Path $stageData "patchnotes_english.txt"
         if (Test-Path $pnFile) {
-            $detectedPatch = Detect-HighestDotaPatch -Text (Get-Content -Path $pnFile -Raw)
+            $detectedPatch = Find-HighestDotaPatch -Text (Get-Content -Path $pnFile -Raw)
         }
     }
     if (-not $detectedPatch) {
         $abFile = Join-Path $stageData "abilities_english.txt"
         if (Test-Path $abFile) {
-            $detectedPatch = Detect-HighestDotaPatch -Text (Get-Content -Path $abFile -Raw)
+            $detectedPatch = Find-HighestDotaPatch -Text (Get-Content -Path $abFile -Raw)
         }
     }
 
@@ -289,14 +300,14 @@ try {
     if ($stagedDataFiles.Count -gt 0) {
         $dataZip = Join-Path $tempRoot "dota2_data.zip"
         Compress-Archive -Path (Join-Path $stageData "*") -DestinationPath $dataZip -Force
-        Upload-ZipBatch -ZipFilePath $dataZip -Label ("datos Dota 2 (" + $stagedDataFiles.Count + " archivos)")
+        Send-ZipBatch -ZipFilePath $dataZip -Label ("datos Dota 2 (" + $stagedDataFiles.Count + " archivos)")
     }
 
     # 2. Subir lote de iconos de heroes (separado para no superar el limite de 32 MB)
     if ($stagedHeroIcons.Count -gt 0) {
         $iconsZip = Join-Path $tempRoot "dota2_hero_icons.zip"
         Compress-Archive -Path (Join-Path $stageIcon "heroes") -DestinationPath $iconsZip -Force
-        Upload-ZipBatch -ZipFilePath $iconsZip -Label ("iconos heroes (" + $stagedHeroIcons.Count + " PNG)")
+        Send-ZipBatch -ZipFilePath $iconsZip -Label ("iconos heroes (" + $stagedHeroIcons.Count + " PNG)")
     }
 } finally {
     if (Test-Path $tempRoot) {
