@@ -37,34 +37,3 @@ combinatron.enableCache = true
 # Si se deja vacío o comentado, el endpoint permanece deshabilitado por seguridad.
 # También se acepta la variable de entorno COMBINATRON_ADMIN_PASSWORD en Docker.
 # combinatron.adminPassword = ''
-
-#--------------------------------------------------------------------
-# DATABASE (Opcional)
-#--------------------------------------------------------------------
-
-# database.default.hostname = localhost
-# database.default.database = combinatron
-# database.default.username = root
-# database.default.password = root
-# database.default.DBDriver = MySQLi
-# database.default.DBPrefix =
-# database.default.port = 3306
-
-#--------------------------------------------------------------------
-# ENCRYPTION
-#--------------------------------------------------------------------
-
-# encryption.key =
-
-#--------------------------------------------------------------------
-# SESSION
-#--------------------------------------------------------------------
-
-# session.driver = 'CodeIgniter\Session\Handlers\FileHandler'
-# session.savePath = null
-
-#--------------------------------------------------------------------
-# LOGGER
-#--------------------------------------------------------------------
-
-# logger.threshold = 4
