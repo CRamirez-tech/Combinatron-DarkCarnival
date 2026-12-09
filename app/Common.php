@@ -13,3 +13,25 @@
  *
  * @see: https://codeigniter.com/user_guide/extending/common.html
  */
+
+if (! function_exists('asset_v')) {
+    /**
+     * Build a cache-busted public asset URL using the file's modification timestamp (?v=<mtime>)
+     * so Cloudflare and browser caches always load the latest CSS/JS after deployment.
+     */
+    function asset_v(string $relativePath): string
+    {
+        $clean = ltrim($relativePath, '/');
+        $fullPath = FCPATH . str_replace('/', DIRECTORY_SEPARATOR, $clean);
+        $url = base_url($clean);
+
+        if (is_file($fullPath)) {
+            $mtime = filemtime($fullPath);
+            if ($mtime !== false) {
+                return $url . '?v=' . $mtime;
+            }
+        }
+
+        return $url;
+    }
+}

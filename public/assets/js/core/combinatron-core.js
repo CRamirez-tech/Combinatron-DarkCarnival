@@ -1,6 +1,6 @@
 /**
- * Combinatron Core — Shared UI, HUD Inventory (6+3), Recipe Evaluator,
- * Genealogy Tree helpers, and Drawer engine reused by every game module.
+ * Combinatron Core (Bootstrap 5.3) — Shared UI helpers, native Bootstrap Offcanvas Drawer,
+ * 6+3(+Neutral) HUD Inventory engine, Recipe Evaluator, and Genealogy Tree helpers.
  */
 (() => {
     'use strict';
@@ -46,8 +46,7 @@
             tree: 'game-icon-tree',
             slot: 'hud-slot-img',
         };
-        const isSvg = typeof relPath === 'string' && relPath.toLowerCase().endsWith('.svg');
-        const cls = (clsMap[variant] || 'game-icon') + (isSvg && variant !== 'sm' ? ' game-icon-svg' : '');
+        const cls = clsMap[variant] || 'game-icon';
         const url = iconUrl(relPath);
         if (!url) {
             if (variant === 'sm') return '';
@@ -63,17 +62,15 @@
         const recipeCost = hasRecipe ? (item.recipe.cost || 0) : 0;
 
         if (!hasRecipe) {
-            return total > 0 ? `<span class="gold-tag">${total.toLocaleString('es-ES')}g</span>` : '';
+            return total > 0 ? `<span class="badge text-bg-warning">${total.toLocaleString('es-ES')}g</span>` : '';
         }
 
         const totalHtml = total > 0
-            ? `<span class="gold-tag" title="Costo total incluyendo componentes y receta">Total ${total.toLocaleString('es-ES')}g</span>`
+            ? `<span class="badge text-bg-warning" title="Costo total incluyendo componentes y receta">Total ${total.toLocaleString('es-ES')}g</span>`
             : '';
-        const recipeHtml = recipeCost > 0
-            ? `<span class="recipe-subtag">Receta ${recipeCost.toLocaleString('es-ES')}g</span>`
-            : '<span class="recipe-subtag">Receta 0g</span>';
+        const recipeHtml = `<span class="small text-body-secondary" style="font-size:0.72rem;">Receta ${recipeCost.toLocaleString('es-ES')}g</span>`;
 
-        return `<div class="price-stack">${totalHtml}${recipeHtml}</div>`;
+        return `<div class="d-flex flex-column align-items-end gap-1 flex-shrink-0">${totalHtml}${recipeHtml}</div>`;
     }
 
     function renderDescriptionHtml(entity) {
@@ -82,29 +79,46 @@
             return '';
         }
         const blocks = sections.map((sec) => `
-            <div>
-                ${sec.heading ? `<div class="desc-block-heading">${esc(sec.heading)}</div>` : ''}
-                ${sec.body ? `<div class="desc-block-body">${esc(sec.body)}</div>` : ''}
+            <div class="mb-2">
+                ${sec.heading ? `<div class="fw-semibold text-warning small">${esc(sec.heading)}</div>` : ''}
+                ${sec.body ? `<div class="small text-body-secondary" style="white-space:pre-line">${esc(sec.body)}</div>` : ''}
             </div>`
         ).join('');
-        const loreHtml = entity.lore ? `<div class="desc-lore">${esc(entity.lore)}</div>` : '';
-        return `<div class="item-description-box">${blocks}${loreHtml}</div>`;
+        const loreHtml = entity.lore ? `<div class="small fst-italic text-body-secondary border-top pt-2 mt-2">${esc(entity.lore)}</div>` : '';
+        return `<div class="p-3 rounded bg-dark border border-secondary-subtle mb-2">${blocks}${loreHtml}</div>`;
+    }
+
+    function setBtnGroupActive(groupEl, activeBtn) {
+        if (!groupEl) return;
+        groupEl.querySelectorAll('button.btn').forEach((btn) => {
+            const isAct = btn === activeBtn;
+            btn.classList.toggle('btn-warning', isAct);
+            btn.classList.toggle('active', isAct);
+            btn.classList.toggle('btn-outline-secondary', !isAct);
+        });
+    }
+
+    function setBtnGroupValue(groupEl, attrName, value) {
+        if (!groupEl) return;
+        const target = groupEl.querySelector(`button.btn[data-${attrName}="${value}"]`);
+        if (target) setBtnGroupActive(groupEl, target);
     }
 
     function createStatusController(bannerEl) {
         return {
             show(msg, isError = false) {
                 if (!bannerEl) return;
-                bannerEl.classList.remove('hidden', 'error');
+                bannerEl.classList.remove('d-none', 'alert-secondary', 'alert-danger');
                 if (isError) {
-                    bannerEl.classList.add('error');
+                    bannerEl.classList.add('alert-danger');
                     bannerEl.innerHTML = `<span>⚠ ${esc(msg)}</span>`;
                 } else {
-                    bannerEl.innerHTML = `<div class="spinner" aria-hidden="true"></div><span>${esc(msg)}</span>`;
+                    bannerEl.classList.add('alert-secondary');
+                    bannerEl.innerHTML = `<div class="spinner-border spinner-border-sm text-warning" role="status" aria-hidden="true"></div><span>${esc(msg)}</span>`;
                 }
             },
             hide() {
-                if (bannerEl) bannerEl.classList.add('hidden');
+                if (bannerEl) bannerEl.classList.add('d-none');
             },
         };
     }
@@ -125,22 +139,23 @@
     }
 
     function setActiveTab(tabName) {
-        document.querySelectorAll('.tab').forEach((btn) => {
+        document.querySelectorAll('.nav-link[data-tab]').forEach((btn) => {
             const isActive = btn.dataset.tab === tabName;
             btn.classList.toggle('active', isActive);
             btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
         });
         document.querySelectorAll('.tab-panel').forEach((panel) => {
-            panel.classList.toggle('active', panel.id === `tab-${tabName}`);
+            panel.classList.toggle('d-none', panel.id !== `tab-${tabName}`);
         });
     }
 
+    /**
+     * Native Bootstrap 5.3 Offcanvas Detail Drawer with navigation history stack.
+     */
     function createDrawerController(onRender) {
         const els = {
-            backdrop: document.getElementById('drawerBackdrop'),
             drawer: document.getElementById('detailDrawer'),
             btnBack: document.getElementById('btnDrawerBack'),
-            btnClose: document.getElementById('btnDrawerClose'),
             icon: document.getElementById('drawerIcon'),
             badges: document.getElementById('drawerBadges'),
             title: document.getElementById('drawerTitle'),
@@ -151,17 +166,22 @@
         const stack = [];
         let current = null;
 
+        function getOffcanvas() {
+            if (!els.drawer || !window.bootstrap?.Offcanvas) return null;
+            return window.bootstrap.Offcanvas.getOrCreateInstance(els.drawer);
+        }
+
         function setIcon(relPath, alt, kind = 'item') {
             const url = iconUrl(relPath);
             els.icon.classList.remove('is-relic', 'is-hero');
             if (!url) {
-                els.icon.hidden = true;
+                els.icon.classList.add('d-none');
                 els.icon.innerHTML = '';
                 return;
             }
             if (kind === 'relic') els.icon.classList.add('is-relic');
             if (kind === 'hero') els.icon.classList.add('is-hero');
-            els.icon.hidden = false;
+            els.icon.classList.remove('d-none');
             els.icon.innerHTML = `<img src="${esc(url)}" alt="${esc(alt)}">`;
         }
 
@@ -170,11 +190,10 @@
                 stack.push(current);
             }
             current = descriptor;
-            els.btnBack.hidden = stack.length === 0;
-            els.backdrop.hidden = false;
-            els.drawer.hidden = false;
-            document.body.style.overflow = 'hidden';
+            els.btnBack.classList.toggle('d-none', stack.length === 0);
             onRender(current, { els, setIcon });
+            const oc = getOffcanvas();
+            if (oc) oc.show();
         }
 
         function rerender() {
@@ -184,9 +203,8 @@
         }
 
         function close() {
-            els.backdrop.hidden = true;
-            els.drawer.hidden = true;
-            document.body.style.overflow = '';
+            const oc = getOffcanvas();
+            if (oc) oc.hide();
             stack.length = 0;
             current = null;
         }
@@ -200,14 +218,13 @@
             open(prev, false);
         }
 
-        els.btnClose.addEventListener('click', close);
-        els.backdrop.addEventListener('click', close);
-        els.btnBack.addEventListener('click', back);
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && !els.drawer.hidden) {
-                close();
-            }
-        });
+        if (els.btnBack) els.btnBack.addEventListener('click', back);
+        if (els.drawer) {
+            els.drawer.addEventListener('hidden.bs.offcanvas', () => {
+                stack.length = 0;
+                current = null;
+            });
+        }
 
         return {
             open,
@@ -216,6 +233,7 @@
             rerender,
             getCurrent: () => current,
             els,
+            setIcon,
         };
     }
 
@@ -237,14 +255,15 @@
 
         let feedbackTimer = null;
 
-        function showFeedback(feedbackEl, msg, kind = 'ok') {
+        function showFeedback(feedbackEl, msg, kind = 'success') {
             if (!feedbackEl) return;
-            feedbackEl.hidden = false;
-            feedbackEl.className = `hud-feedback is-${kind}`;
+            const map = { ok: 'success', warn: 'warning', info: 'info', error: 'danger' };
+            const bs = map[kind] || kind;
+            feedbackEl.className = `alert alert-${bs} py-2 px-2 mb-0 small`;
             feedbackEl.textContent = msg;
             if (feedbackTimer) window.clearTimeout(feedbackTimer);
             feedbackTimer = window.setTimeout(() => {
-                feedbackEl.hidden = true;
+                feedbackEl.classList.add('d-none');
             }, 4200);
         }
 
@@ -254,9 +273,7 @@
                 stash: [...inv.stash],
                 neutral: inv.neutral,
             });
-            if (inv.undoStack.length > 30) {
-                inv.undoStack.shift();
-            }
+            if (inv.undoStack.length > 30) inv.undoStack.shift();
         }
 
         function undo() {
@@ -269,9 +286,7 @@
         }
 
         function clearAll() {
-            if (!inv.main.some(Boolean) && !inv.stash.some(Boolean) && inv.neutral === null) {
-                return false;
-            }
+            if (!inv.main.some(Boolean) && !inv.stash.some(Boolean) && inv.neutral === null) return false;
             pushUndo();
             inv.main = Array(mainSize).fill(null);
             inv.stash = Array(stashSize).fill(null);
@@ -369,9 +384,7 @@
                 }
             }
 
-            if (!placed) {
-                return { ok: false, reason: 'full' };
-            }
+            if (!placed) return { ok: false, reason: 'full' };
 
             pushUndo();
             inv.main = nextMain;
@@ -385,9 +398,7 @@
 
         function getOwnedCounts() {
             const counts = {};
-            for (const id of getOwnedList()) {
-                counts[id] = (counts[id] || 0) + 1;
-            }
+            for (const id of getOwnedList()) counts[id] = (counts[id] || 0) + 1;
             return counts;
         }
 
@@ -398,10 +409,7 @@
 
             const renderSlot = (zone, idx, itemId) => {
                 if (!itemId) {
-                    return `
-                        <div class="hud-slot is-empty" title="${zone === 'main' ? `Inventario #${idx + 1}` : `Stash #${idx + 1}`} (vacío)">
-                            <span class="hud-slot-num">${idx + 1}</span>
-                        </div>`;
+                    return `<div class="hud-slot" title="${zone === 'main' ? `Inventario #${idx + 1}` : `Stash #${idx + 1}`} (vacío)"><span class="small text-body-secondary opacity-50 fw-semibold">${idx + 1}</span></div>`;
                 }
                 const item = itemsMap.get(itemId);
                 const name = item ? item.name : itemId;
@@ -453,20 +461,8 @@
             const total = path.length;
             if (total === 0) return;
             const progress = matched.length / total;
-            if (
-                !best ||
-                progress > best.progress ||
-                (progress === best.progress && matched.length > best.matched.length)
-            ) {
-                best = {
-                    pathIdx,
-                    path,
-                    matched,
-                    missing,
-                    total,
-                    progress,
-                    complete: missing.length === 0,
-                };
+            if (!best || progress > best.progress || (progress === best.progress && matched.length > best.matched.length)) {
+                best = { pathIdx, path, matched, missing, total, progress, complete: missing.length === 0 };
             }
         });
         return best;
@@ -474,9 +470,7 @@
 
     function getRecipeDepth(itemId, itemsMap, visited = new Set()) {
         const item = itemsMap.get(itemId);
-        if (!item || !item.recipe || item.recipe.obsolete || item.recipe.paths.length === 0 || visited.has(itemId)) {
-            return 1;
-        }
+        if (!item || !item.recipe || item.recipe.obsolete || item.recipe.paths.length === 0 || visited.has(itemId)) return 1;
         const nextVisited = new Set(visited);
         nextVisited.add(itemId);
         let maxChild = 0;
@@ -491,24 +485,13 @@
 
     function buildRecipeTree(itemId, itemsMap, visited = new Set(), depth = 0) {
         const item = itemsMap.get(itemId);
-        const node = {
-            id: itemId,
-            name: item ? item.name : itemId,
-            cost: item ? item.cost : 0,
-            recipeCost: 0,
-            paths: [],
-        };
-        if (!item || !item.recipe || item.recipe.obsolete || visited.has(itemId) || depth >= 6) {
-            return node;
-        }
+        const node = { id: itemId, name: item ? item.name : itemId, cost: item ? item.cost : 0, recipeCost: 0, paths: [] };
+        if (!item || !item.recipe || item.recipe.obsolete || visited.has(itemId) || depth >= 6) return node;
         const nextVisited = new Set(visited);
         nextVisited.add(itemId);
         node.recipeCost = item.recipe.cost;
         node.paths = item.recipe.paths.map((path) =>
-            path.map((comp) => ({
-                ...buildRecipeTree(comp.id, itemsMap, nextVisited, depth + 1),
-                optional: comp.optional,
-            }))
+            path.map((comp) => ({ ...buildRecipeTree(comp.id, itemsMap, nextVisited, depth + 1), optional: comp.optional }))
         );
         return node;
     }
@@ -516,17 +499,15 @@
     function renderDrawerTreeHtml(node, itemsMap, isRoot = false, pathIndex = 0) {
         const activePath = node.paths[pathIndex] || node.paths[0] || [];
         const costText = node.cost > 0 ? ` (${node.cost.toLocaleString('es-ES')}g)` : '';
-        const recipeTag = node.recipeCost > 0 ? `<span class="tree-recipe-cost">+ Receta ${node.recipeCost.toLocaleString('es-ES')}g</span>` : '';
-        const optTag = node.optional ? ' <span class="badge badge-component">opcional</span>' : '';
-        const childrenHtml = activePath.length > 0
-            ? activePath.map((child) => renderDrawerTreeHtml(child, itemsMap, false, 0)).join('')
-            : '';
+        const recipeTag = node.recipeCost > 0 ? ` <span class="badge text-bg-warning ms-1">+ Receta ${node.recipeCost.toLocaleString('es-ES')}g</span>` : '';
+        const optTag = node.optional ? ' <span class="badge text-bg-secondary ms-1">opcional</span>' : '';
+        const childrenHtml = activePath.length > 0 ? activePath.map((ch) => renderDrawerTreeHtml(ch, itemsMap, false, 0)).join('') : '';
         const nodeItem = itemsMap.get(node.id);
         return `
             <div class="tree-node ${isRoot ? 'root-node' : ''}">
-                <button type="button" class="tree-card" data-open-item="${esc(node.id)}">
+                <button type="button" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2 text-start mb-1" data-open-item="${esc(node.id)}">
                     ${renderIcon(nodeItem?.icon, node.name, 'sm')}
-                    <strong>${esc(node.name)}</strong>${esc(costText)}${optTag}${recipeTag}
+                    <strong class="text-body">${esc(node.name)}</strong><span class="text-body-secondary">${esc(costText)}</span>${optTag}${recipeTag}
                 </button>
                 ${childrenHtml}
             </div>`;
@@ -540,6 +521,8 @@
         renderIcon,
         renderPriceStack,
         renderDescriptionHtml,
+        setBtnGroupActive,
+        setBtnGroupValue,
         createStatusController,
         fetchCatalog,
         setActiveTab,

@@ -11,46 +11,47 @@ $patchTitle = trim(implode(' · ', array_filter([
     ! empty($patchInfo['source']) ? 'Fuente: ' . $patchInfo['source'] : '',
 ])));
 ?>
-<header class="topbar">
-    <div class="topbar-inner">
-        <div class="brand">
-            <a class="btn btn-sm btn-ghost hub-back-btn" href="<?= esc(base_url('/')) ?>" title="Volver al selector de juegos">
+<header class="navbar navbar-expand-lg sticky-top bg-body-tertiary border-bottom shadow-sm">
+    <div class="container-xxl d-flex flex-wrap align-items-center justify-content-between gap-3 py-1">
+        <div class="d-flex align-items-center gap-2">
+            <a class="btn btn-sm btn-outline-secondary" href="<?= esc(base_url('/')) ?>" title="Volver al selector de juegos">
                 ← Juegos
             </a>
-            <div class="brand-emblem" id="brandEmblem" aria-hidden="true"><?= esc($gameIcon) ?></div>
+            <div class="cb-brand-emblem rounded-3 border border-warning-subtle bg-warning bg-opacity-10 text-warning" aria-hidden="true">
+                <?= esc($gameIcon) ?>
+            </div>
             <div>
-                <div class="brand-title-line">
-                    <h1><?= esc($gameName) ?></h1>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <h1 class="h5 mb-0 fw-bold"><?= esc($gameName) ?></h1>
                     <?php if ($patchVer !== null || $gameSlug === 'dota2'): ?>
-                        <span class="badge badge-patch" id="gamePatchBadge" title="<?= esc($patchTitle ?: 'Versión de parche') ?>" <?= empty($patchVer) ? 'hidden' : '' ?>>
+                        <span class="badge text-bg-warning" id="gamePatchBadge" title="<?= esc($patchTitle ?: 'Versión de parche') ?>" <?= empty($patchVer) ? 'hidden' : '' ?>>
                             Parche <?= esc((string) ($patchVer ?? '')) ?>
                         </span>
                     <?php endif; ?>
                 </div>
-                <p class="subtitle" id="brandSubtitle"><?= esc($gameSub) ?></p>
+                <div class="small text-body-secondary"><?= esc($gameSub) ?></div>
             </div>
         </div>
 
-        <nav class="game-selector" id="gameSelector" aria-label="Cambiar de juego">
+        <nav class="btn-group btn-group-sm" role="group" aria-label="Cambiar de juego">
             <?php foreach (($allGames ?? []) as $g): ?>
+                <?php $active = $g['slug'] === $gameSlug; ?>
                 <a
-                    class="game-btn <?= $g['slug'] === $gameSlug ? 'active' : '' ?>"
+                    class="btn <?= $active ? ($g['slug'] === 'dota2' ? 'btn-danger' : 'btn-primary') : 'btn-outline-secondary' ?>"
                     href="<?= esc((string) $g['url']) ?>"
-                    data-select-game="<?= esc((string) ($g['uiKey'] ?? $g['slug'])) ?>"
-                    <?= $g['slug'] === $gameSlug ? 'aria-current="page"' : '' ?>
+                    <?= $active ? 'aria-current="page"' : '' ?>
                 >
-                    <span class="game-btn-icon" aria-hidden="true"><?= esc((string) ($g['icon'] ?? '❖')) ?></span>
-                    <span><?= esc((string) $g['name']) ?></span>
+                    <span class="me-1" aria-hidden="true"><?= esc((string) ($g['icon'] ?? '❖')) ?></span><?= esc((string) $g['name']) ?>
                 </a>
             <?php endforeach; ?>
         </nav>
 
-        <div class="topbar-actions">
-            <span class="meta-badge" id="generatedAtLabel" title="Última lectura de /extraido">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="badge rounded-pill text-bg-dark border border-secondary-subtle fw-normal px-3 py-2" id="generatedAtLabel" title="Última lectura de /extraido">
                 Fuente: <code>/extraido</code>
             </span>
-            <button type="button" class="btn btn-ghost" id="btnRefresh" title="Volver a analizar los archivos de /extraido">
-                ↻ Recargar datos
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnRefresh" title="Volver a analizar los archivos de /extraido">
+                ↻ Recargar
             </button>
         </div>
     </div>
