@@ -268,8 +268,8 @@
             <pre class="code-block"><code># Script independiente para Dota 2 (héroes, íconos, neutrales, ítems y versión de parche):
 .\scripts\dota2\sync-dota2.ps1 -Url "<?= esc(site_url('api/admin/upload')) ?>" -FromDota
 
-# Script independiente para Dark Carnival (recetas, antigüedades, reliquias y modificadores):
-.\scripts\dark-carnival\sync-dark-carnival.ps1 -Url "<?= esc(site_url('api/admin/upload')) ?>" -ExtraidoDir ".\extraido"
+# Script independiente para Dark Carnival (directo desde DotaPath\game\dota_addons\dark_carnival, sin decompiler):
+.\scripts\dark-carnival\sync-dark-carnival.ps1 -Url "<?= esc(site_url('api/admin/upload')) ?>" -FromDota
 
 # Subida manual con curl:
 curl -X POST <?= esc(site_url('api/admin/upload')) ?> \

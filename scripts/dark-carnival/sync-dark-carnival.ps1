@@ -1,19 +1,27 @@
 <#
 .SYNOPSIS
-    Extrae y sube los archivos exclusivos del evento Dark Carnival al endpoint
+    Copia, empaqueta y sube los archivos del evento Dark Carnival al endpoint
     protegido de Combinatron (/api/admin/upload).
+
+.DESCRIPTION
+    Los archivos de Dark Carnival viven directamente en carpetas dentro de:
+    <DotaPath>\game\dota_addons\dark_carnival (no requiere decompiler).
+
+.EXAMPLE
+    # Leer directo desde la carpeta del addon en Dota 2 y subir a produccion:
+    $env:COMBINATRON_ADMIN_PASSWORD = "tu-clave-secreta"
+    .\scripts\dark-carnival\sync-dark-carnival.ps1 -Url "https://cnameless.top/api/admin/upload" -FromDota `
+        -DotaPath "C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta"
+
+.EXAMPLE
+    # Copiar directo desde el addon hacia tu carpeta local .\extraido sin subir:
+    .\scripts\dark-carnival\sync-dark-carnival.ps1 -FromDota -LocalOnly `
+        -DotaPath "C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta"
 
 .EXAMPLE
     # Subir desde la carpeta local .\extraido:
     $env:COMBINATRON_ADMIN_PASSWORD = "tu-clave-secreta"
     .\scripts\dark-carnival\sync-dark-carnival.ps1 -Url "https://cnameless.top/api/admin/upload" -ExtraidoDir ".\extraido"
-
-.EXAMPLE
-    # Extraer directo desde el addon dark_carnival_game_mode de Dota 2 y subir:
-    $env:COMBINATRON_ADMIN_PASSWORD = "tu-clave-secreta"
-    .\scripts\dark-carnival\sync-dark-carnival.ps1 -Url "https://cnameless.top/api/admin/upload" -FromDota `
-        -DotaPath "C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta" `
-        -DecompilerPath "C:\Tools\Source2Viewer-CLI.exe"
 #>
 [CmdletBinding()]
 param(
@@ -33,10 +41,7 @@ param(
     [switch]$LocalOnly,
 
     [Parameter(Mandatory = $false)]
-    [string]$DotaPath = "C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta",
-
-    [Parameter(Mandatory = $false)]
-    [string]$DecompilerPath = "Source2Viewer-CLI.exe"
+    [string]$DotaPath = "C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta"
 )
 
 Set-StrictMode -Version Latest
@@ -74,24 +79,22 @@ $zipPath  = Join-Path $tempRoot "dark_carnival_update.zip"
 New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 
 try {
+    $missing = @()
+
     if ($FromDota) {
-        $dcVpk = Join-Path $DotaPath "game\dota_addons\dark_carnival_game_mode\pak01_dir.vpk"
-        if (-not (Test-Path $dcVpk)) {
-            throw "No se encontro pak01_dir.vpk de Dark Carnival en: $dcVpk"
+        $addonDir = Join-Path $DotaPath "game\dota_addons\dark_carnival"
+        if (-not (Test-Path $addonDir)) {
+            throw "No se encontro la carpeta del evento Dark Carnival en: $addonDir"
         }
 
-        $rawOut = Join-Path $tempRoot "vpk_out"
-        New-Item -ItemType Directory -Path $rawOut -Force | Out-Null
-
-        Write-Host "Extrayendo archivos del evento Dark Carnival..." -ForegroundColor Cyan
-        & $DecompilerPath -i $dcVpk -f "scripts/npc" -o $rawOut
-        & $DecompilerPath -i $dcVpk -f "scripts/vdata" -d -o $rawOut
-        & $DecompilerPath -i $dcVpk -f "resource/localization" -o $rawOut
+        Write-Host ("Buscando archivos de Dark Carnival en {0}..." -f $addonDir) -ForegroundColor Cyan
 
         foreach ($fn in $dcFiles) {
-            $hit = Get-ChildItem -Path $rawOut -Recurse -Filter $fn -ErrorAction SilentlyContinue | Select-Object -First 1
+            $hit = Get-ChildItem -Path $addonDir -Recurse -File -Filter $fn -ErrorAction SilentlyContinue | Select-Object -First 1
             if ($hit) {
                 Copy-Item $hit.FullName (Join-Path $stageDir $fn) -Force
+            } else {
+                $missing += $fn
             }
         }
     } else {
@@ -102,8 +105,14 @@ try {
             $src = Join-Path $ExtraidoDir $fn
             if (Test-Path $src) {
                 Copy-Item $src (Join-Path $stageDir $fn) -Force
+            } else {
+                $missing += $fn
             }
         }
+    }
+
+    if ($missing.Count -gt 0) {
+        Write-Host ("Aviso - archivos no encontrados ({0}): {1}" -f $missing.Count, ($missing -join ", ")) -ForegroundColor Yellow
     }
 
     $staged = @(Get-ChildItem -Path $stageDir -File)
