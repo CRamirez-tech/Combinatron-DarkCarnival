@@ -158,6 +158,7 @@ try {
         Write-Host "Extrayendo datos base de Dota 2 desde pak01_dir.vpk..." -ForegroundColor Cyan
         & $DecompilerPath -i $baseVpk -f "scripts/npc/items.txt" -o $rawOut
         & $DecompilerPath -i $baseVpk -f "scripts/npc/npc_heroes.txt" -o $rawOut
+        & $DecompilerPath -i $baseVpk -f "scripts/npc/heroes" -o $rawOut
         & $DecompilerPath -i $baseVpk -f "scripts/npc/neutral_items.txt" -o $rawOut
         & $DecompilerPath -i $baseVpk -f "resource/localization/abilities_english.txt" -o $rawOut
         & $DecompilerPath -i $baseVpk -f "resource/localization/abilities_latam.txt" -o $rawOut
@@ -188,6 +189,30 @@ try {
             if ($hit) {
                 Copy-Item $hit.FullName (Join-Path $stageData $fn) -Force
             }
+        }
+
+        # Dota 2 7.36+ divide cada heroe en scripts/npc/heroes/npc_dota_hero_*.txt y deja npc_heroes.txt solo con #base.
+        # Unificar todos los archivos de heroes en un solo npc_heroes.txt valido para que el backend cargue todos los stats.
+        $heroSplitFiles = @(Get-ChildItem -Path $rawOut -Recurse -File -Filter "npc_dota_hero_*.txt" -ErrorAction SilentlyContinue | Sort-Object Name)
+        if ($heroSplitFiles.Count -gt 0) {
+            Write-Host ("Combinando {0} archivos individuales de heroes en npc_heroes.txt..." -f $heroSplitFiles.Count) -ForegroundColor Cyan
+            $sb = New-Object System.Text.StringBuilder
+            [void]$sb.AppendLine('"DOTAHeroes"')
+            [void]$sb.AppendLine('{')
+            [void]$sb.AppendLine('	"Version"		"1"')
+            foreach ($hf in $heroSplitFiles) {
+                $content = Get-Content -Path $hf.FullName -Raw -ErrorAction SilentlyContinue
+                if ([string]::IsNullOrWhiteSpace($content)) { continue }
+                # Extraer el contenido interior del bloque "DOTAHeroes" { ... }
+                $openIdx = $content.IndexOf('{')
+                $closeIdx = $content.LastIndexOf('}')
+                if ($openIdx -ge 0 -and $closeIdx -gt $openIdx) {
+                    $inner = $content.Substring($openIdx + 1, $closeIdx - $openIdx - 1)
+                    [void]$sb.AppendLine($inner)
+                }
+            }
+            [void]$sb.AppendLine('}')
+            [System.IO.File]::WriteAllText((Join-Path $stageData "npc_heroes.txt"), $sb.ToString(), [System.Text.Encoding]::UTF8)
         }
 
         # Recopilar iconos PNG de heroes

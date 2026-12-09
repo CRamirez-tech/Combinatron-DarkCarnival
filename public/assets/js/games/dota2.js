@@ -513,7 +513,11 @@
         const q = state.neutralQuery.trim().toLowerCase();
         const filtered = (state.catalog.neutrals || []).filter((n) => {
             if (state.neutralKind !== 'all' && n.neutralKind !== state.neutralKind) return false;
-            if (state.neutralTier !== 'all' && String(n.tier ?? '') !== state.neutralTier) return false;
+            if (state.neutralTier !== 'all') {
+                const tNum = Number(state.neutralTier);
+                const tList = Array.isArray(n.tiers) && n.tiers.length > 0 ? n.tiers : (n.tier ? [n.tier] : []);
+                if (!tList.includes(tNum)) return false;
+            }
             if (q !== '') {
                 if (`${n.name} ${n.id} ${n.notes || ''}`.toLowerCase().includes(q)) return true;
                 if ((n.stats || []).some((st) => `${st.label} ${st.key}`.toLowerCase().includes(q))) return true;
@@ -534,7 +538,9 @@
                     ? '<span class="badge text-bg-primary">✦ Encantamiento</span>'
                     : '<span class="badge text-bg-info">◆ Artefacto Neutral</span>',
             ];
-            if (n.tier) badges.push(`<span class="badge text-bg-warning">Tier ${n.tier}</span>`);
+            const tList = Array.isArray(n.tiers) && n.tiers.length > 0 ? n.tiers : (n.tier ? [n.tier] : []);
+            if (tList.length === 1) badges.push(`<span class="badge text-bg-warning">Tier ${tList[0]}</span>`);
+            else if (tList.length > 1) badges.push(`<span class="badge text-bg-warning">T${tList[0]}–T${tList[tList.length - 1]}</span>`);
             if (n.cooldown) badges.push(`<span class="badge text-bg-secondary">CD ${esc(n.cooldown)}s</span>`);
 
             const statsRows = (n.stats || []).slice(0, 4).map((st) => `<div class="d-flex justify-content-between gap-2 small"><span class="text-body-secondary">${esc(st.label)}</span><strong>${esc(st.raw)}</strong></div>`).join('');
@@ -701,10 +707,13 @@
 
         const sections = [];
         const meta = [];
-        if (h.baseStr !== null) meta.push(['Fuerza base', h.baseStr]);
-        if (h.baseAgi !== null) meta.push(['Agilidad base', h.baseAgi]);
-        if (h.baseInt !== null) meta.push(['Inteligencia base', h.baseInt]);
+        if (h.baseStr !== null) meta.push(['Fuerza', h.strGain !== null ? `${h.baseStr} (+${h.strGain})` : `${h.baseStr}`]);
+        if (h.baseAgi !== null) meta.push(['Agilidad', h.agiGain !== null ? `${h.baseAgi} (+${h.agiGain})` : `${h.baseAgi}`]);
+        if (h.baseInt !== null) meta.push(['Inteligencia', h.intGain !== null ? `${h.baseInt} (+${h.intGain})` : `${h.baseInt}`]);
         if (h.moveSpeed !== null) meta.push(['Velocidad', h.moveSpeed]);
+        if (h.armor !== null) meta.push(['Armadura base', h.armor]);
+        if (h.attackRange !== null) meta.push(['Rango de ataque', h.attackRange]);
+        if (h.attackMin !== null && h.attackMax !== null) meta.push(['Daño base', `${h.attackMin}–${h.attackMax}`]);
         if (h.complexity !== null) meta.push(['Complejidad', `${h.complexity} / 3`]);
         if (meta.length > 0) sections.push(`<div class="row row-cols-2 row-cols-sm-3 g-2">${meta.map(([k, v]) => `<div class="col"><div class="p-2 rounded bg-dark border border-secondary-subtle"><div class="small text-body-secondary">${esc(k)}</div><div class="fw-semibold">${esc(v)}</div></div></div>`).join('')}</div>`);
         if ((h.roles || []).length > 0) sections.push(`<section><h3 class="h6 fw-bold mb-2">Roles</h3><div class="d-flex flex-wrap gap-1">${h.roles.map((r) => `<span class="badge text-bg-info">${esc(r)}</span>`).join('')}</div></section>`);

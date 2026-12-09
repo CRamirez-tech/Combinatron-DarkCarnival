@@ -1231,7 +1231,7 @@ class GameDataService
      */
     private function computeSourceSignature(): string
     {
-        $parts = ['v7-modular-games-patch'];
+        $parts = ['v8-heroes-and-neutral-tiers'];
         foreach (self::SOURCE_FILES as $fileName) {
             $path = $this->dataDir . DIRECTORY_SEPARATOR . $fileName;
             if (is_file($path)) {
@@ -1431,6 +1431,7 @@ class GameDataService
                     'category'            => 'neutral',
                     'neutralKind'         => $neutralKind,
                     'tier'                => $tierInfo['tier'] ?? null,
+                    'tiers'               => $tierInfo['tiers'] ?? [],
                     'activeInNeutralPool' => $hasNeutralTierFile ? ($tierInfo !== null) : true,
                     'isAntique'           => false,
                     'isTome'              => false,
@@ -1736,9 +1737,10 @@ class GameDataService
     }
 
     /**
-     * Parse optional extraido/neutral_items.txt to obtain official Tier 1..5 membership.
+     * Parse optional extraido/neutral_items.txt to obtain official Tier 1..5 membership
+     * (supports both Dota 2 7.38+ `neutral_tiers -> item_pools / enhancements` and flat legacy formats).
      *
-     * @return array<string, array{tier: int}>
+     * @return array<string, array{tier: int, tiers: list<int>}>
      */
     private function parseNeutralTiers(): array
     {
@@ -1747,31 +1749,59 @@ class GameDataService
             return [];
         }
 
-        $tiers = [];
-        foreach ($raw as $tierKey => $tierBlock) {
+        $tiersBlock = is_array($raw['neutral_tiers'] ?? null) ? $raw['neutral_tiers'] : $raw;
+        $map = [];
+
+        $addItem = static function (string $itemId, int $tierNum) use (&$map): void {
+            if (! str_starts_with($itemId, 'item_')) {
+                return;
+            }
+            if (! isset($map[$itemId])) {
+                $map[$itemId] = ['tier' => $tierNum, 'tiers' => [$tierNum]];
+                return;
+            }
+            if (! in_array($tierNum, $map[$itemId]['tiers'], true)) {
+                $map[$itemId]['tiers'][] = $tierNum;
+                sort($map[$itemId]['tiers']);
+                $map[$itemId]['tier'] = $map[$itemId]['tiers'][0];
+            }
+        };
+
+        $walkItems = static function (mixed $node, int $tierNum) use (&$walkItems, $addItem): void {
+            if (! is_array($node)) {
+                return;
+            }
+            foreach ($node as $k => $v) {
+                $key = (string) $k;
+                if ($key === '__comment') {
+                    continue;
+                }
+                if (is_array($v)) {
+                    $walkItems($v, $tierNum);
+                } elseif (str_starts_with($key, 'item_') && (string) $v !== '0') {
+                    $addItem($key, $tierNum);
+                }
+            }
+        };
+
+        foreach ($tiersBlock as $tierKey => $tierBlock) {
             if (! is_array($tierBlock) || ! is_numeric((string) $tierKey)) {
                 continue;
             }
             $tierNum = (int) $tierKey;
-            foreach (['items', 'enhancements'] as $subKey) {
-                $list = $tierBlock[$subKey] ?? [];
-                if (! is_array($list)) {
-                    continue;
-                }
-                foreach ($list as $itemId => $enabled) {
-                    if ((string) $enabled !== '0') {
-                        $tiers[(string) $itemId] = ['tier' => $tierNum];
-                    }
+            foreach (['item_pools', 'items', 'enhancements'] as $sectionKey) {
+                if (isset($tierBlock[$sectionKey]) && is_array($tierBlock[$sectionKey])) {
+                    $walkItems($tierBlock[$sectionKey], $tierNum);
                 }
             }
         }
 
-        return $tiers;
+        return $map;
     }
 
     /**
      * Parse full Dota 2 hero roster from extraido/npc_heroes.txt if present,
-     * falling back to Dota2HeroRoster::all() so all 126 Dota 2 heroes are available immediately.
+     * falling back to Dota2HeroRoster::all() so all 127 Dota 2 heroes are available immediately.
      *
      * @return list<array<string, mixed>>
      */
@@ -1792,6 +1822,11 @@ class GameDataService
             'DOTA_UNIT_CAP_RANGED_ATTACK' => 'Ranged',
         ];
 
+        $baseDefaults = is_array($rawBaseHeroes['npc_dota_hero_base'] ?? null) ? $rawBaseHeroes['npc_dota_hero_base'] : [];
+        $pick = static function (array $data, string $key) use ($baseDefaults): mixed {
+            return $data[$key] ?? ($baseDefaults[$key] ?? null);
+        };
+
         if ($rawBaseHeroes !== []) {
             foreach ($rawBaseHeroes as $heroId => $data) {
                 if (! is_array($data) || ! str_starts_with((string) $heroId, 'npc_dota_hero_')) {
@@ -1806,10 +1841,13 @@ class GameDataService
                 $shortId = (string) preg_replace('/^npc_dota_hero_/', '', (string) $heroId);
                 $fb = $fallback[$shortId] ?? null;
 
-                $primaryAttr = $attrMap[(string) ($data['AttributePrimary'] ?? '')] ?? ($fb[1] ?? 'universal');
-                $attackType  = $atkMap[(string) ($data['AttackCapabilities'] ?? '')] ?? ($fb[2] ?? 'Melee');
-                $rolesRaw    = isset($data['Role']) ? (string) $data['Role'] : '';
+                $primaryAttr = $attrMap[(string) ($pick($data, 'AttributePrimary') ?? '')] ?? ($fb[1] ?? 'universal');
+                $attackType  = $atkMap[(string) ($pick($data, 'AttackCapabilities') ?? '')] ?? ($fb[2] ?? 'Melee');
+                $rolesRaw    = (string) ($data['Role'] ?? '');
                 $roles       = $rolesRaw !== '' ? array_values(array_filter(array_map('trim', explode(',', $rolesRaw)))) : [];
+
+                $numOrNull = static fn (mixed $v): ?float => is_numeric($v) ? (float) $v : null;
+                $intOrNull = static fn (mixed $v): ?int => is_numeric($v) ? (int) $v : null;
 
                 $heroes[$shortId] = [
                     'id'          => (string) $heroId,
@@ -1819,11 +1857,18 @@ class GameDataService
                     'primaryAttr' => $primaryAttr,
                     'attackType'  => $attackType,
                     'roles'       => $roles,
-                    'complexity'  => isset($data['Complexity']) && is_numeric($data['Complexity']) ? (int) $data['Complexity'] : null,
-                    'moveSpeed'   => isset($data['MovementSpeed']) && is_numeric($data['MovementSpeed']) ? (int) $data['MovementSpeed'] : null,
-                    'baseStr'     => isset($data['AttributeBaseStrength']) && is_numeric($data['AttributeBaseStrength']) ? (int) $data['AttributeBaseStrength'] : null,
-                    'baseAgi'     => isset($data['AttributeBaseAgility']) && is_numeric($data['AttributeBaseAgility']) ? (int) $data['AttributeBaseAgility'] : null,
-                    'baseInt'     => isset($data['AttributeBaseIntelligence']) && is_numeric($data['AttributeBaseIntelligence']) ? (int) $data['AttributeBaseIntelligence'] : null,
+                    'complexity'  => $intOrNull($pick($data, 'Complexity')),
+                    'moveSpeed'   => $intOrNull($pick($data, 'MovementSpeed')),
+                    'baseStr'     => $intOrNull($pick($data, 'AttributeBaseStrength')),
+                    'baseAgi'     => $intOrNull($pick($data, 'AttributeBaseAgility')),
+                    'baseInt'     => $intOrNull($pick($data, 'AttributeBaseIntelligence')),
+                    'strGain'     => $numOrNull($pick($data, 'AttributeStrengthGain')),
+                    'agiGain'     => $numOrNull($pick($data, 'AttributeAgilityGain')),
+                    'intGain'     => $numOrNull($pick($data, 'AttributeIntelligenceGain')),
+                    'armor'       => $numOrNull($pick($data, 'ArmorPhysical')),
+                    'attackRange' => $intOrNull($pick($data, 'AttackRange')),
+                    'attackMin'   => $intOrNull($pick($data, 'AttackDamageMin')),
+                    'attackMax'   => $intOrNull($pick($data, 'AttackDamageMax')),
                     'source'      => 'npc_heroes',
                 ];
             }
@@ -1844,6 +1889,13 @@ class GameDataService
                     'baseStr'     => null,
                     'baseAgi'     => null,
                     'baseInt'     => null,
+                    'strGain'     => null,
+                    'agiGain'     => null,
+                    'intGain'     => null,
+                    'armor'       => null,
+                    'attackRange' => null,
+                    'attackMin'   => null,
+                    'attackMax'   => null,
                     'source'      => 'roster',
                 ];
             }

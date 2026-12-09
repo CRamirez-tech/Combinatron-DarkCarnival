@@ -65,11 +65,12 @@ class AdminUpload extends BaseController
         $catalog = $this->gameData->getCatalog();
 
         return $this->response->setJSON([
-            'status'      => 'ok',
-            'dataDirWritable' => is_writable($this->gameData->getDataDir()),
-            'generatedAt' => $catalog['generatedAt'] ?? null,
-            'summary'     => $catalog['summary'] ?? [],
-            'files'       => $this->gameData->getSourceFilesStatus(),
+            'status'            => 'ok',
+            'dataDirWritable'   => is_writable($this->gameData->getDataDir()),
+            'imagesDirWritable' => is_writable($this->gameData->getImagesDir()),
+            'generatedAt'       => $catalog['generatedAt'] ?? null,
+            'summary'           => $catalog['summary'] ?? [],
+            'files'             => $this->gameData->getSourceFilesStatus(),
         ]);
     }
 
@@ -317,6 +318,7 @@ class AdminUpload extends BaseController
         }
 
         $numEntries = min($zip->numFiles, self::MAX_ZIP_ENTRIES);
+        $unwritableDirs = [];
 
         for ($i = 0; $i < $numEntries; $i++) {
             $rawName = $zip->getNameIndex($i);
@@ -391,7 +393,17 @@ class AdminUpload extends BaseController
                 $targetPath = $imagesDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $iconRel);
                 $targetDir  = dirname($targetPath);
                 if (! is_dir($targetDir) && ! @mkdir($targetDir, 0775, true)) {
-                    $errors[] = "No se pudo crear directorio para ícono {$iconRel}.";
+                    if (! isset($unwritableDirs[$targetDir])) {
+                        $unwritableDirs[$targetDir] = true;
+                        $errors[] = "Sin permisos para crear el directorio de íconos (" . dirname($iconRel) . "). Ejecuta chmod/chown sobre public/assets/game/panorama/images.";
+                    }
+                    continue;
+                }
+                if (! is_writable($targetDir)) {
+                    if (! isset($unwritableDirs[$targetDir])) {
+                        $unwritableDirs[$targetDir] = true;
+                        $errors[] = "Sin permisos de escritura en public/assets/game/panorama/images/" . dirname($iconRel) . " para el usuario del servidor web (www-data).";
+                    }
                     continue;
                 }
                 if (! $this->atomicWriteFile($targetPath, $content)) {
