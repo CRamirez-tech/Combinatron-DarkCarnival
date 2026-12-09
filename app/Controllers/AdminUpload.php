@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Games\GameRegistry;
 use App\Libraries\GameDataService;
 use CodeIgniter\HTTP\Files\UploadedFile;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -41,9 +42,12 @@ class AdminUpload extends BaseController
      */
     public function index(): string
     {
-        return view('combinatron/admin_upload', [
+        $registry = new GameRegistry($this->gameData);
+
+        return view('admin/upload', [
             'isConfigured' => $this->cfg->resolveAdminPassword() !== '',
             'allowedFiles' => $this->gameData->getAllowedDataFiles(),
+            'filesByGame'  => $registry->getAllowedFilesByGame(),
         ]);
     }
 

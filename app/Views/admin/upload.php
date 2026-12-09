@@ -169,11 +169,11 @@
                 <div class="brand-emblem" aria-hidden="true">◈</div>
                 <div>
                     <h1>Combinatron · Actualizar Datos</h1>
-                    <p class="subtitle">Carga manual protegida de archivos extraídos de Dota 2 / Dark Carnival</p>
+                    <p class="subtitle">Carga manual protegida de archivos extraídos por juego</p>
                 </div>
             </div>
             <div class="topbar-actions">
-                <a class="btn btn-ghost" href="<?= esc(base_url('/')) ?>">← Volver al visor</a>
+                <a class="btn btn-ghost" href="<?= esc(base_url('/')) ?>">← Volver a Juegos</a>
             </div>
         </div>
     </header>
@@ -208,17 +208,17 @@
         </section>
 
         <section class="admin-panel">
-            <h2>2. Subir archivos actualizados (.txt, .vdata o .zip)</h2>
+            <h2>2. Subir archivos actualizados (.txt, .vdata, .inf, .json o .zip)</h2>
             <p class="muted-text">
-                Puedes arrastrar uno o varios archivos sueltos de <code>/extraido</code> o un <code>.zip</code> que los contenga
+                Puedes arrastrar uno o varios archivos sueltos o un <code>.zip</code> que los contenga
                 (incluso en subcarpetas, y opcionalmente íconos <code>.png</code>/<code>.svg</code> en <code>items/</code>, <code>heroes/</code> o <code>spellicons/</code>).
                 Solo se aceptan los archivos de la lista blanca y el catálogo se reconstruye automáticamente.
             </p>
 
-            <input type="file" id="fileInput" multiple accept=".txt,.vdata,.zip" hidden>
+            <input type="file" id="fileInput" multiple accept=".txt,.vdata,.zip,.inf,.json" hidden>
             <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Seleccionar o arrastrar archivos">
                 <div class="dropzone-title">Arrastra tus archivos aquí o haz clic para seleccionar</div>
-                <div class="muted-text">Formatos permitidos: <code>.txt</code>, <code>.vdata</code>, <code>.zip</code> (máx. 32 MB por subida)</div>
+                <div class="muted-text">Formatos permitidos: <code>.txt</code>, <code>.vdata</code>, <code>.inf</code>, <code>.json</code>, <code>.zip</code> (máx. 32 MB por subida)</div>
             </div>
 
             <div id="fileQueue" class="file-queue"></div>
@@ -252,19 +252,29 @@
         </section>
 
         <section class="admin-panel">
-            <h2>Archivos permitidos (whitelist) y uso por CLI</h2>
-            <div class="whitelist-grid">
-                <?php foreach ($allowedFiles as $fn): ?>
-                    <span class="badge badge-component"><code><?= esc($fn) ?></code></span>
+            <h2>Archivos permitidos por juego (whitelist) y scripts independientes</h2>
+            <?php if (! empty($filesByGame)): ?>
+                <?php foreach ($filesByGame as $gInfo): ?>
+                    <div style="margin-top: 0.75rem;">
+                        <strong style="font-size: 0.85rem; color: var(--text-muted);"><?= esc($gInfo['name']) ?> (<code>/games/<?= esc($gInfo['slug']) ?></code>)</strong>
+                        <div class="whitelist-grid">
+                            <?php foreach ($gInfo['files'] as $fn): ?>
+                                <span class="badge badge-component"><code><?= esc($fn) ?></code></span>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
                 <?php endforeach; ?>
-            </div>
-            <pre class="code-block"><code># Ejemplo con curl (subiendo un ZIP o archivos sueltos):
+            <?php endif; ?>
+            <pre class="code-block"><code># Script independiente para Dota 2 (héroes, íconos, neutrales, ítems y versión de parche):
+.\scripts\dota2\sync-dota2.ps1 -Url "<?= esc(site_url('api/admin/upload')) ?>" -FromDota
+
+# Script independiente para Dark Carnival (recetas, antigüedades, reliquias y modificadores):
+.\scripts\dark-carnival\sync-dark-carnival.ps1 -Url "<?= esc(site_url('api/admin/upload')) ?>" -ExtraidoDir ".\extraido"
+
+# Subida manual con curl:
 curl -X POST <?= esc(site_url('api/admin/upload')) ?> \
   -H "X-Admin-Password: TU_PASSWORD" \
-  -F "file=@extraido.zip"
-
-# Ejemplo desde Windows con el script incluido en scripts/sync-from-dota.ps1:
-.\scripts\sync-from-dota.ps1 -Url "<?= esc(site_url('api/admin/upload')) ?>" -ExtraidoDir ".\extraido"</code></pre>
+  -F "file=@extraido.zip"</code></pre>
         </section>
     </main>
 
@@ -288,7 +298,6 @@ curl -X POST <?= esc(site_url('api/admin/upload')) ?> \
             const statusMeta = document.getElementById('statusMeta');
             const statusTableBody = document.getElementById('statusTableBody');
 
-            /** @type {File[]} */
             let queuedFiles = [];
 
             function esc(str) {
@@ -347,7 +356,7 @@ curl -X POST <?= esc(site_url('api/admin/upload')) ?> \
                 statusPanel.hidden = false;
                 const s = data.summary || {};
                 const gen = data.generatedAt ? new Date(data.generatedAt).toLocaleString() : '—';
-                statusMeta.innerHTML = `Última compilación: <strong>${esc(gen)}</strong> · Recetas activas: <strong>${s.activeCraftables ?? 0}</strong> (${s.customActiveCraftables ?? 0} evento, ${s.baseActiveCraftables ?? 0} tienda) · Reliquias: <strong>${s.activeRelics ?? 0}</strong> · Affixes: <strong>${s.totalAffixes ?? 0}</strong>`;
+                statusMeta.innerHTML = `Última compilación: <strong>${esc(gen)}</strong> · Recetas Dark Carnival: <strong>${s.activeCraftables ?? 0}</strong> · Reliquias: <strong>${s.activeRelics ?? 0}</strong> · Affixes: <strong>${s.totalAffixes ?? 0}</strong>`;
 
                 statusTableBody.innerHTML = data.files.map((row) => {
                     const badge = row.exists
@@ -365,7 +374,6 @@ curl -X POST <?= esc(site_url('api/admin/upload')) ?> \
             }
 
             passwordInput.addEventListener('input', updateButtons);
-
             dropzone.addEventListener('click', () => fileInput.click());
             dropzone.addEventListener('keydown', (e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
@@ -391,14 +399,12 @@ curl -X POST <?= esc(site_url('api/admin/upload')) ?> \
                     addFiles(e.dataTransfer.files);
                 }
             });
-
             fileQueueEl.addEventListener('click', (e) => {
                 const btn = e.target.closest('[data-rm]');
                 if (!btn) return;
                 queuedFiles.splice(Number(btn.dataset.rm), 1);
                 renderQueue();
             });
-
             btnClearQueue.addEventListener('click', () => {
                 queuedFiles = [];
                 renderQueue();

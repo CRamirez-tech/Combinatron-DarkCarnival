@@ -28,10 +28,6 @@ app.CSPEnabled = false
 # COMBINATRON (Config\Combinatron)
 #--------------------------------------------------------------------
 
-combinatron.dataDir = 'extraido'
-combinatron.cacheFile = 'combinatron_catalog.json'
-combinatron.imagesDir = 'public/assets/game/panorama/images'
-combinatron.imagesPublicPath = 'assets/game/panorama/images'
 combinatron.enableCache = true
 # Contraseña para el endpoint de actualización de archivos (/admin/update y /api/admin/upload).
 # Si se deja vacío o comentado, el endpoint permanece deshabilitado por seguridad.

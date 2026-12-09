@@ -25,14 +25,9 @@ class Combinatron extends BaseController
     /**
      * Render the main Combinatron web interface.
      */
-    public function index(): string
+    public function index(): ResponseInterface
     {
-        $catalog = $this->gameData->getCatalog();
-
-        return view('combinatron/index', [
-            'summary' => $catalog['summary'],
-            'generatedAt' => $catalog['generatedAt'],
-        ]);
+        return redirect()->to('/');
     }
 
     /**
@@ -114,7 +109,9 @@ class Combinatron extends BaseController
      */
     public function item(string $id): ResponseInterface
     {
-        $detail = $this->gameData->getItemDetail($id);
+        $game = $this->request->getGet('game');
+        $gameStr = is_string($game) && in_array($game, ['dota2', 'dark_carnival'], true) ? $game : null;
+        $detail = $this->gameData->getItemDetail($id, $gameStr);
         if ($detail === null) {
             return $this->response->setStatusCode(404)->setJSON([
                 'error' => "Item not found: {$id}",
@@ -235,7 +232,8 @@ class Combinatron extends BaseController
             static fn (string $c): bool => $c !== ''
         ));
 
-        $result = $this->gameData->findCombinationsByComponents($components);
+        $game = $this->request->getGet('game') === 'dota2' ? 'dota2' : 'dark_carnival';
+        $result = $this->gameData->findCombinationsByComponents($components, $game);
 
         $antiqueParam = $this->request->getGet('antique');
         $activeParam  = $this->request->getGet('active');

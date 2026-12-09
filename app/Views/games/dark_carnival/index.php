@@ -3,38 +3,19 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Combinatron — Visor de Ítems, Combinaciones y Modificadores</title>
+    <title>Combinatron — Dark Carnival</title>
     <link rel="stylesheet" href="<?= esc(base_url('assets/css/combinatron.css')) ?>">
 </head>
-<body>
-    <header class="topbar">
-        <div class="topbar-inner">
-            <div class="brand">
-                <div class="brand-emblem" aria-hidden="true">◈</div>
-                <div>
-                    <h1>Combinatron</h1>
-                    <p class="subtitle">Dark Carnival · Ítems, Recetas, Reliquias y Modificadores</p>
-                </div>
-            </div>
-
-            <div class="topbar-actions">
-                <span class="meta-badge" id="generatedAtLabel" title="Última lectura de /extraido">
-                    Fuente: <code>/extraido</code>
-                </span>
-                <button type="button" class="btn btn-ghost" id="btnRefresh" title="Volver a analizar los archivos de /extraido">
-                    ↻ Recargar datos
-                </button>
-            </div>
-        </div>
-    </header>
+<body data-game="dark_carnival">
+    <?= view('games/_partials/topbar', ['gameMeta' => $gameMeta, 'allGames' => $allGames]) ?>
 
     <main class="container">
-        <!-- KPI Summary Strip -->
-        <section class="kpi-grid" aria-label="Resumen del catálogo">
-            <article class="kpi-card kpi-gold" data-jump-tab="items" data-jump-filter="craftable">
-                <span class="kpi-label">Recetas Activas</span>
+        <!-- Dark Carnival KPI Strip -->
+        <section class="kpi-grid" aria-label="Resumen de Dark Carnival">
+            <article class="kpi-card kpi-gold" data-jump-tab="combiner">
+                <span class="kpi-label">Recetas del Evento</span>
                 <strong class="kpi-value" id="kpiCraftables"><?= esc((string) ($summary['activeCraftables'] ?? $summary['craftableRecipes'] ?? 0)) ?></strong>
-                <span class="kpi-sub" id="kpiCraftablesSub"><?= esc((string) ($summary['customActiveCraftables'] ?? 0)) ?> evento · <?= esc((string) ($summary['baseActiveCraftables'] ?? 0)) ?> tienda</span>
+                <span class="kpi-sub" id="kpiCraftablesSub"><?= esc((string) ($summary['craftableRecipes'] ?? 0)) ?> totales · <?= esc((string) ($summary['inactiveCraftables'] ?? 0)) ?> inactivas</span>
             </article>
             <article class="kpi-card kpi-amber" data-jump-tab="antiques">
                 <span class="kpi-label">🏆 Logro Antigüedades</span>
@@ -45,7 +26,7 @@
             <article class="kpi-card kpi-purple" data-jump-tab="relics">
                 <span class="kpi-label">Reliquias Activas</span>
                 <strong class="kpi-value" id="kpiRelics"><?= esc((string) ($summary['activeRelics'] ?? $summary['totalRelics'] ?? 0)) ?></strong>
-                <span class="kpi-sub"><?= esc((string) ($summary['totalRelics'] ?? 0)) ?> totales · <?= esc((string) ($summary['affixPools']['Souvenir'] ?? 0)) ?> affixes</span>
+                <span class="kpi-sub"><?= esc((string) ($summary['affixPools']['Souvenir'] ?? 0)) ?> affixes de reliquia</span>
             </article>
             <article class="kpi-card kpi-emerald" data-jump-tab="affixes">
                 <span class="kpi-label">Modificadores (Affixes)</span>
@@ -53,14 +34,14 @@
                 <span class="kpi-sub">7 pools (Héroe, Shard, Eldritch...)</span>
             </article>
             <article class="kpi-card kpi-sky" data-jump-tab="heroes">
-                <span class="kpi-label">Héroes Jugables</span>
+                <span class="kpi-label">Héroes del Evento</span>
                 <strong class="kpi-value" id="kpiHeroes"><?= esc((string) ($summary['totalHeroes'] ?? 0)) ?></strong>
                 <span class="kpi-sub"><?= esc((string) ($summary['tomes'] ?? 0)) ?> tomos de habilidad</span>
             </article>
         </section>
 
-        <!-- Primary Navigation Tabs -->
-        <nav class="tabs" role="tablist" aria-label="Secciones principales">
+        <!-- Dark Carnival Navigation Tabs -->
+        <nav class="tabs" role="tablist" aria-label="Secciones de Dark Carnival">
             <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="items">
                 ⚔ Ítems y Características
             </button>
@@ -81,13 +62,12 @@
             </button>
         </nav>
 
-        <!-- Loading / Error Banner -->
         <div id="statusBanner" class="status-banner">
             <div class="spinner" aria-hidden="true"></div>
-            <span>Cargando catálogo desde <code>/extraido</code>...</span>
+            <span>Cargando catálogo de Dark Carnival...</span>
         </div>
 
-        <!-- TAB 1: ITEMS & CHARACTERISTICS -->
+        <!-- TAB 1: DARK CARNIVAL ITEMS -->
         <section id="tab-items" class="tab-panel active">
             <div class="toolbar">
                 <div class="search-box">
@@ -105,34 +85,52 @@
                 <div class="filter-pills" id="itemCategoryPills">
                     <button type="button" class="pill active" data-filter="all">Todas las categorías</button>
                     <button type="button" class="pill" data-filter="craftable">Combinables</button>
-                    <button type="button" class="pill" data-filter="base-recipe">🛒 Tienda Dota 2</button>
                     <button type="button" class="pill" data-filter="antique">Antigüedades</button>
                     <button type="button" class="pill" data-filter="tome">Tomos</button>
                     <button type="button" class="pill" data-filter="tool">Sockets / Utilidad</button>
-                    <button type="button" class="pill" data-filter="component">Componentes Base</button>
+                    <button type="button" class="pill" data-filter="component">Componentes</button>
                     <button type="button" class="pill" data-filter="scalable">Con Escalado</button>
                 </div>
-                <div class="result-meta" id="itemCountLabel">0 resultados</div>
+                <div class="result-meta" id="itemCountLabel">0 ítems</div>
             </div>
             <div id="itemsGrid" class="card-grid"></div>
         </section>
 
-        <!-- TAB 2: INTERACTIVE COMBINER -->
+        <!-- TAB 2: DARK CARNIVAL COMBINER (6 INVENTORY + 3 STASH + UNWAVERING CONDITION) -->
         <section id="tab-combiner" class="tab-panel">
             <div class="combiner-layout">
                 <aside class="combiner-sidebar">
                     <div class="panel-header">
-                        <h2>1. Selecciona tus componentes</h2>
-                        <button type="button" class="btn btn-sm btn-ghost" id="btnClearComponents">Limpiar</button>
+                        <h2>1. Tu Inventario</h2>
+                        <div class="hud-header-actions">
+                            <button type="button" class="btn btn-sm btn-ghost" id="btnUndoCombine" disabled title="Deshacer última acción">↩ Deshacer</button>
+                            <button type="button" class="btn btn-sm btn-ghost" id="btnClearComponents">Limpiar</button>
+                        </div>
                     </div>
-                    <p class="muted-text">
-                        Agrega los ítems base que tienes (puedes agregar repetidos, ej. 2× Bracer) para ver qué combinaciones puedes armar o cuánto te falta.
-                    </p>
-                    <div class="owned-bag" id="ownedBag">
-                        <span class="empty-hint">Ningún componente seleccionado aún.</span>
+
+                    <div class="hud-inventory-box">
+                        <div class="hud-section-main">
+                            <div class="hud-section-label">
+                                <span>Inventario</span>
+                                <span class="hud-slot-counter" id="hudMainCount">0 / 6</span>
+                            </div>
+                            <div class="hud-grid hud-grid-6" id="hudMainGrid" aria-label="Inventario principal de 6 espacios"></div>
+                        </div>
+
+                        <div class="hud-section-stash">
+                            <div class="hud-section-label">
+                                <span>Stash</span>
+                                <span class="hud-slot-counter" id="hudStashCount">0 / 3</span>
+                            </div>
+                            <div class="hud-grid hud-grid-3" id="hudStashGrid" aria-label="Stash de 3 espacios"></div>
+                        </div>
+
+                        <div class="dc-special-slot-bar" id="dcUnwaveringBar"></div>
+                        <div class="hud-feedback" id="combinerFeedback" hidden></div>
                     </div>
+
                     <div class="search-box compact">
-                        <input type="search" id="componentSearch" placeholder="Filtrar componentes...">
+                        <input type="search" id="componentSearch" placeholder="Agregar componente al inventario...">
                     </div>
                     <div class="component-picker" id="componentPicker"></div>
                 </aside>
@@ -143,35 +141,52 @@
                         <span class="result-meta" id="combinerCountLabel">Todas las recetas activas</span>
                     </div>
 
-                    <div class="combiner-controls">
-                        <div class="combiner-filters-left">
-                            <div class="filter-pills" id="combinerActivePills" role="group" aria-label="Filtrar por estado en el evento">
-                                <button type="button" class="pill active" data-active="active">✓ Activas en evento</button>
-                                <button type="button" class="pill" data-active="all">Todas</button>
-                                <button type="button" class="pill" data-active="inactive">⊘ Inactivas</button>
+                    <div class="combiner-filter-panel">
+                        <div class="combiner-filter-top">
+                            <div class="search-box compact combiner-recipe-search">
+                                <input type="search" id="combinerRecipeSearch" placeholder="Buscar receta o componente...">
                             </div>
-
-                            <div class="filter-pills" id="combinerOriginPills" role="group" aria-label="Filtrar por origen de receta">
-                                <button type="button" class="pill active" data-origin="all">Todas las recetas</button>
-                                <button type="button" class="pill" data-origin="custom">❖ Dark Carnival</button>
-                                <button type="button" class="pill" data-origin="base">🛒 Tienda Dota 2</button>
+                            <div class="view-toggle" id="combinerViewToggle" role="group" aria-label="Modo de visualización">
+                                <button type="button" class="view-btn active" data-view="cards">☷ Tarjetas</button>
+                                <button type="button" class="view-btn" data-view="tree">🌳 Árbol</button>
                             </div>
-
-                            <div class="filter-pills" id="combinerAntiquePills" role="group" aria-label="Filtrar por antigüedad">
-                                <button type="button" class="pill active" data-antique="all">Todas</button>
-                                <button type="button" class="pill" data-antique="antique">★ Antigüedades</button>
-                                <button type="button" class="pill" data-antique="antique-missing">☐ Pendientes logro</button>
-                                <button type="button" class="pill" data-antique="non-antique">No Antigüedades</button>
-                            </div>
-
-                            <select id="combinerHeroSelect" class="select-input select-compact" aria-label="Filtrar combinaciones por héroe">
-                                <option value="">Todos los héroes</option>
-                            </select>
                         </div>
 
-                        <div class="view-toggle" id="combinerViewToggle" role="group" aria-label="Modo de visualización">
-                            <button type="button" class="view-btn active" data-view="cards">☷ Tarjetas</button>
-                            <button type="button" class="view-btn" data-view="tree">🌳 Árbol Genealógico</button>
+                        <div class="combiner-filter-rows">
+                            <div class="filter-group">
+                                <span class="filter-group-label">Progreso</span>
+                                <div class="filter-pills" id="combinerMatchPills" role="group" aria-label="Progreso con tu inventario">
+                                    <button type="button" class="pill active" data-match="all">Todas</button>
+                                    <button type="button" class="pill" data-match="ready">✓ Listas</button>
+                                    <button type="button" class="pill" data-match="partial">◐ Con piezas</button>
+                                </div>
+                            </div>
+
+                            <div class="filter-group">
+                                <span class="filter-group-label">Evento</span>
+                                <div class="filter-pills" id="combinerActivePills" role="group" aria-label="Estado en el evento">
+                                    <button type="button" class="pill active" data-active="active">✓ Activas</button>
+                                    <button type="button" class="pill" data-active="all">Todas</button>
+                                    <button type="button" class="pill" data-active="inactive">⊘ Inactivas</button>
+                                </div>
+                            </div>
+
+                            <div class="filter-group">
+                                <span class="filter-group-label">Categoría</span>
+                                <div class="filter-pills" id="combinerAntiquePills" role="group" aria-label="Tipo de receta">
+                                    <button type="button" class="pill active" data-antique="all">Todas</button>
+                                    <button type="button" class="pill" data-antique="antique">★ Antigüedades</button>
+                                    <button type="button" class="pill" data-antique="antique-missing">☐ Pendientes logro</button>
+                                    <button type="button" class="pill" data-antique="non-antique">Otras</button>
+                                </div>
+                            </div>
+
+                            <div class="filter-group">
+                                <span class="filter-group-label">Héroe</span>
+                                <select id="combinerHeroSelect" class="select-input select-compact" aria-label="Filtrar combinaciones por héroe">
+                                    <option value="">Todos los héroes</option>
+                                </select>
+                            </div>
                         </div>
                     </div>
 
@@ -201,8 +216,7 @@
 
                         <div class="gtree-legend">
                             <span><i class="legend-dot dot-antique"></i> Antigüedad</span>
-                            <span><i class="legend-dot dot-craftable"></i> Dark Carnival</span>
-                            <span><i class="legend-dot dot-base-recipe"></i> Tienda Dota 2</span>
+                            <span><i class="legend-dot dot-craftable"></i> Combinable</span>
                             <span><i class="legend-dot dot-owned"></i> En tu inventario</span>
                             <span><i class="legend-dot dot-base"></i> Componente base</span>
                             <span class="legend-tip">Haz clic en un nodo para explorar su árbol o en <strong>ℹ</strong> para ver estadísticas.</span>
@@ -212,7 +226,7 @@
             </div>
         </section>
 
-        <!-- TAB 2B: ANTIQUES ACHIEVEMENT TRACKER -->
+        <!-- TAB 3: ANTIQUES ACHIEVEMENT TRACKER -->
         <section id="tab-antiques" class="tab-panel">
             <div class="achievement-hero" id="achievementHero">
                 <div class="achievement-hero-top">
@@ -250,7 +264,7 @@
             <div id="antiquesTrackerGrid" class="card-grid card-grid-wide"></div>
         </section>
 
-        <!-- TAB 3: RELICS (SOUVENIRS) -->
+        <!-- TAB 4: RELICS -->
         <section id="tab-relics" class="tab-panel">
             <div class="toolbar">
                 <div class="search-box">
@@ -268,12 +282,12 @@
                     <button type="button" class="pill" data-filter="Ranged">Solo Ranged</button>
                     <button type="button" class="pill" data-filter="inactive">⊘ Inactivas</button>
                 </div>
-                <div class="result-meta" id="relicCountLabel">0 resultados</div>
+                <div class="result-meta" id="relicCountLabel">0 reliquias</div>
             </div>
             <div id="relicsGrid" class="card-grid"></div>
         </section>
 
-        <!-- TAB 4: AFFIXES (MODIFIERS) -->
+        <!-- TAB 5: AFFIXES -->
         <section id="tab-affixes" class="tab-panel">
             <div class="toolbar">
                 <div class="search-box">
@@ -292,12 +306,12 @@
                     <button type="button" class="pill" data-pool="Eldritch">Eldritch</button>
                     <button type="button" class="pill" data-pool="EventNPC">Evento NPC</button>
                 </div>
-                <div class="result-meta" id="affixCountLabel">0 resultados</div>
+                <div class="result-meta" id="affixCountLabel">0 modificadores</div>
             </div>
             <div id="affixesGrid" class="card-grid card-grid-wide"></div>
         </section>
 
-        <!-- TAB 5: HEROES -->
+        <!-- TAB 6: DARK CARNIVAL HEROES -->
         <section id="tab-heroes" class="tab-panel">
             <div class="toolbar">
                 <div class="search-box">
@@ -309,34 +323,18 @@
         </section>
     </main>
 
-    <!-- Detail Slide-Over Drawer -->
-    <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
-    <aside id="detailDrawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
-        <div class="drawer-header">
-            <div class="drawer-header-left">
-                <button type="button" class="btn btn-sm btn-ghost" id="btnDrawerBack" hidden>← Volver</button>
-                <div class="drawer-title-row">
-                    <div id="drawerIcon" class="drawer-icon" hidden></div>
-                    <div>
-                        <div class="drawer-badges" id="drawerBadges"></div>
-                        <h2 id="drawerTitle">Detalle</h2>
-                        <code class="raw-id" id="drawerRawId"></code>
-                    </div>
-                </div>
-            </div>
-            <button type="button" class="btn-close" id="btnDrawerClose" aria-label="Cerrar">✕</button>
-        </div>
-        <div class="drawer-body" id="drawerBody"></div>
-    </aside>
+    <?= view('games/_partials/drawer') ?>
 
     <script>
         window.COMBINATRON_CONFIG = {
+            gameSlug: 'dark-carnival',
             assetBaseUrl: <?= json_encode(rtrim(base_url(), '/') . '/', JSON_UNESCAPED_SLASHES) ?>,
-            catalogUrl: <?= json_encode(site_url('api/catalog'), JSON_UNESCAPED_SLASHES) ?>,
-            refreshUrl: <?= json_encode(site_url('api/refresh'), JSON_UNESCAPED_SLASHES) ?>,
-            itemUrlBase: <?= json_encode(rtrim(site_url('api/item'), '/') . '/', JSON_UNESCAPED_SLASHES) ?>,
+            catalogUrl: <?= json_encode(site_url('api/games/dark-carnival/catalog'), JSON_UNESCAPED_SLASHES) ?>,
+            refreshUrl: <?= json_encode(site_url('api/games/dark-carnival/refresh'), JSON_UNESCAPED_SLASHES) ?>,
+            itemUrlBase: <?= json_encode(rtrim(site_url('api/games/dark-carnival/item'), '/') . '/', JSON_UNESCAPED_SLASHES) ?>,
         };
     </script>
-    <script src="<?= esc(base_url('assets/js/combinatron.js')) ?>" defer></script>
+    <script src="<?= esc(base_url('assets/js/core/combinatron-core.js')) ?>" defer></script>
+    <script src="<?= esc(base_url('assets/js/games/dark-carnival.js')) ?>" defer></script>
 </body>
 </html>

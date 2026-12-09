@@ -63,17 +63,32 @@ VDF;
         $this->assertNotNull($trident);
         $this->assertCount(4, $trident['recipe']['paths']);
 
-        // Verify base Dota 2 shop recipe (Crystalys = Claymore + Blades of Attack + 200g recipe)
-        $crystalys = $service->getItemDetail('item_lesser_crit');
-        $this->assertNotNull($crystalys);
-        $this->assertSame('base', $crystalys['recipe']['origin']);
-        $this->assertSame(200, $crystalys['recipe']['cost']);
-        $this->assertSame(2000, $crystalys['totalCost']);
-        $crystalysParts = array_column($crystalys['recipe']['paths'][0], 'id');
+        // Verify Dota 2 Base catalog separation (items, recipes, neutrals, 120+ heroes)
+        $this->assertArrayHasKey('dota2', $catalog);
+        $this->assertGreaterThan(100, $catalog['dota2']['summary']['craftableRecipes']);
+        $this->assertGreaterThan(150, $catalog['dota2']['summary']['totalNeutrals']);
+        $this->assertGreaterThan(120, $catalog['dota2']['summary']['totalHeroes']);
+
+        // Verify Crystalys has its base Dota 2 recipe in dota2 game, but NOT in dark_carnival
+        $crystalysDota = $service->getItemDetail('item_lesser_crit', 'dota2');
+        $this->assertNotNull($crystalysDota);
+        $this->assertSame('base', $crystalysDota['recipe']['origin']);
+        $this->assertSame(200, $crystalysDota['recipe']['cost']);
+        $this->assertSame(2000, $crystalysDota['totalCost']);
+        $crystalysParts = array_column($crystalysDota['recipe']['paths'][0], 'id');
         $this->assertSame(['item_claymore', 'item_blades_of_attack'], $crystalysParts);
 
-        // Verify combination finder with duplicate components (2x Bracer -> Vambrace)
-        $matches = $service->findCombinationsByComponents(['item_bracer', 'item_bracer']);
+        $crystalysDc = $service->getItemDetail('item_lesser_crit', 'dark_carnival');
+        $this->assertNotNull($crystalysDc);
+        $this->assertNull($crystalysDc['recipe']);
+
+        // Verify Unwavering Condition exists in Dark Carnival
+        $unwavering = $service->getItemDetail('item_dark_carnival_unwavering_condition', 'dark_carnival');
+        $this->assertNotNull($unwavering);
+        $this->assertTrue($unwavering['activeInEvent']);
+
+        // Verify combination finder with duplicate components in Dark Carnival (2x Bracer -> Vambrace)
+        $matches = $service->findCombinationsByComponents(['item_bracer', 'item_bracer'], 'dark_carnival');
         $this->assertGreaterThan(0, $matches['complete']);
         $readyIds = array_map(
             static fn (array $row): string => $row['item']['id'],
@@ -81,8 +96,8 @@ VDF;
         );
         $this->assertContains('item_dc_vambrace', $readyIds);
 
-        // Verify combination finder for purchasable Dota 2 recipe (Claymore + Blades of Attack -> Crystalys)
-        $critMatches = $service->findCombinationsByComponents(['item_claymore', 'item_blades_of_attack']);
+        // Verify combination finder for Dota 2 base recipe (Claymore + Blades of Attack -> Crystalys)
+        $critMatches = $service->findCombinationsByComponents(['item_claymore', 'item_blades_of_attack'], 'dota2');
         $critReadyIds = array_map(
             static fn (array $row): string => $row['item']['id'],
             array_filter($critMatches['results'], static fn (array $row): bool => $row['match']['complete'])

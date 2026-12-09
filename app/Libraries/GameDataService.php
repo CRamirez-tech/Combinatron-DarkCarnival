@@ -20,6 +20,11 @@ class GameDataService
         'herolist'         => 'herolist.txt',
         'heroes_custom'    => 'npc_heroes_custom.txt',
         'items_base'       => 'items_base.txt',
+        'base_heroes'      => 'npc_heroes.txt',
+        'neutral_items'    => 'neutral_items.txt',
+        'patchnotes_en'    => 'patchnotes_english.txt',
+        'steam_inf'        => 'steam.inf',
+        'dota_patch'       => 'dota_patch.json',
         'game_mode'        => 'dark_carnival_game_mode.vdata',
         'item_pool'        => 'dark_carnival_game_mode_item_pool.vdata',
         'achievements'     => 'dark_carnival_game_mode_achievements.vdata',
@@ -168,19 +173,40 @@ class GameDataService
      *
      * @return array<string, mixed>|null
      */
-    public function getItemDetail(string $itemId): ?array
+    public function getItemDetail(string $itemId, ?string $game = null): ?array
     {
         $catalog = $this->getCatalog();
-        $itemsById = $this->indexById($catalog['items']);
 
-        if (! isset($itemsById[$itemId])) {
-            return null;
+        if ($game === 'dota2') {
+            $dotaItemsById = $this->indexById($catalog['dota2']['items'] ?? []);
+            if (isset($dotaItemsById[$itemId])) {
+                $item = $dotaItemsById[$itemId];
+                $item['recipeTree'] = $this->buildRecipeTree($itemId, $dotaItemsById, []);
+                return $item;
+            }
+            $neutralsById = $this->indexById($catalog['dota2']['neutrals'] ?? []);
+            return $neutralsById[$itemId] ?? null;
         }
 
-        $item = $itemsById[$itemId];
-        $item['recipeTree'] = $this->buildRecipeTree($itemId, $itemsById, []);
+        $itemsById = $this->indexById($catalog['items']);
+        if (isset($itemsById[$itemId])) {
+            $item = $itemsById[$itemId];
+            $item['recipeTree'] = $this->buildRecipeTree($itemId, $itemsById, []);
+            return $item;
+        }
 
-        return $item;
+        if ($game === null) {
+            $dotaItemsById = $this->indexById($catalog['dota2']['items'] ?? []);
+            if (isset($dotaItemsById[$itemId])) {
+                $item = $dotaItemsById[$itemId];
+                $item['recipeTree'] = $this->buildRecipeTree($itemId, $dotaItemsById, []);
+                return $item;
+            }
+            $neutralsById = $this->indexById($catalog['dota2']['neutrals'] ?? []);
+            return $neutralsById[$itemId] ?? null;
+        }
+
+        return null;
     }
 
     /**
@@ -190,9 +216,12 @@ class GameDataService
      *
      * @return array<string, mixed>
      */
-    public function findCombinationsByComponents(array $ownedComponents): array
+    public function findCombinationsByComponents(array $ownedComponents, string $game = 'dark_carnival'): array
     {
         $catalog = $this->getCatalog();
+        $sourceItems = $game === 'dota2'
+            ? ($catalog['dota2']['items'] ?? [])
+            : $catalog['items'];
 
         // Build multiset of owned components (supports duplicate components like 2x Bracer for Vambrace)
         $ownedCounts = [];
@@ -206,7 +235,7 @@ class GameDataService
 
         $matches = [];
 
-        foreach ($catalog['items'] as $item) {
+        foreach ($sourceItems as $item) {
             if ($item['recipe'] === null || $item['recipe']['obsolete']) {
                 continue;
             }
@@ -308,9 +337,8 @@ class GameDataService
         $itemsResult = $this->parseItemsAndRecipes($rawCustomItems, $scalingMap);
         $itemsById = $itemsResult['itemsById'];
 
-        // 3b. Attach base Dota 2 shop recipes (from items_base.txt), enrich prices & stats, then compute recursive total costs
+        // 3b. Enrich Dark Carnival vanilla components with base Dota 2 prices & stats (without mixing base Dota 2 recipes into Dark Carnival)
         $rawBaseItems = $this->loadRootBlock('items_base');
-        $this->attachBaseRecipes($itemsById, $rawBaseItems, $scalingMap);
         $this->enrichItemsWithBaseData($itemsById, $rawBaseItems, $scalingMap);
         $this->computeTotalCosts($itemsById);
 
@@ -319,9 +347,13 @@ class GameDataService
 
         // 4b. Apply Event Pools (active/inactive & hero-exclusive availability) + Achievements + Official Descriptions
         $locTokens = $this->loadLocalizationTokens();
+        $englishItemNames = $this->loadEnglishItemNames();
         $this->applyEventPools($itemsById, $relicsById, $heroesMap);
         $achievementAntiqueIds = $this->applyAchievements($itemsById);
         $this->applyDescriptions($itemsById, $relicsById, $locTokens);
+
+        // 4c. Build standalone Dota 2 Base catalog (base shop items & recipes, neutral items, and full Dota 2 hero roster)
+        $dota2Catalog = $this->buildDota2Catalog($rawBaseItems, $locTokens, $englishItemNames);
 
         // 5. Parse all Affixes (Hero/Shard/Scepter/Item/Eldritch + Souvenir + EventNPC)
         $affixes = $this->parseAllAffixes(
@@ -467,31 +499,48 @@ class GameDataService
             $affixPools[$p] = ($affixPools[$p] ?? 0) + 1;
         }
 
+        $darkCarnivalSummary = [
+            'totalItems'             => count($items),
+            'customItems'            => $customCount,
+            'craftableRecipes'       => $craftableCount,
+            'activeCraftables'       => $activeCraftableCount,
+            'customActiveCraftables' => $customActiveCraftableCount,
+            'baseActiveCraftables'   => $baseActiveCraftableCount,
+            'inactiveCraftables'     => $craftableCount - $activeCraftableCount,
+            'antiques'               => $antiqueCount,
+            'activeAntiques'         => $activeAntiqueCount,
+            'achievementAntiques'    => count($achievementAntiqueIds),
+            'exclusiveItems'         => $exclusiveItemsCount,
+            'tomes'                  => $tomeCount,
+            'scalableItems'          => $scalableCount,
+            'totalRelics'            => count($relics),
+            'activeRelics'           => $activeRelicsCount,
+            'inactiveRelics'         => count($relics) - $activeRelicsCount,
+            'totalAffixes'           => count($affixes),
+            'affixPools'             => $affixPools,
+            'totalHeroes'            => count($heroes),
+            'recipeComponents'       => count($recipeComponents),
+        ];
+
+        $darkCarnivalBlock = [
+            'summary'          => $darkCarnivalSummary,
+            'items'            => $items,
+            'relics'           => $relics,
+            'affixes'          => $affixes,
+            'heroes'           => $heroes,
+            'recipeComponents' => $recipeComponents,
+            'achievements'     => [
+                'discoverAllAntiques' => $achievementAntiqueIds,
+            ],
+        ];
+
         return [
             'signature'        => $signature,
             'generatedAt'      => date('c'),
-            'summary'          => [
-                'totalItems'          => count($items),
-                'customItems'         => $customCount,
-                'craftableRecipes'       => $craftableCount,
-                'activeCraftables'       => $activeCraftableCount,
-                'customActiveCraftables' => $customActiveCraftableCount,
-                'baseActiveCraftables'   => $baseActiveCraftableCount,
-                'inactiveCraftables'     => $craftableCount - $activeCraftableCount,
-                'antiques'            => $antiqueCount,
-                'activeAntiques'      => $activeAntiqueCount,
-                'achievementAntiques' => count($achievementAntiqueIds),
-                'exclusiveItems'      => $exclusiveItemsCount,
-                'tomes'               => $tomeCount,
-                'scalableItems'       => $scalableCount,
-                'totalRelics'         => count($relics),
-                'activeRelics'        => $activeRelicsCount,
-                'inactiveRelics'      => count($relics) - $activeRelicsCount,
-                'totalAffixes'        => count($affixes),
-                'affixPools'          => $affixPools,
-                'totalHeroes'         => count($heroes),
-                'recipeComponents'    => count($recipeComponents),
-            ],
+            'dota2'            => $dota2Catalog,
+            'darkCarnival'     => $darkCarnivalBlock,
+            // Top-level Dark Carnival keys preserved for API backwards compatibility
+            'summary'          => $darkCarnivalSummary,
             'items'            => $items,
             'relics'           => $relics,
             'affixes'          => $affixes,
@@ -1182,7 +1231,7 @@ class GameDataService
      */
     private function computeSourceSignature(): string
     {
-        $parts = ['v5-base-recipes'];
+        $parts = ['v7-modular-games-patch'];
         foreach (self::SOURCE_FILES as $fileName) {
             $path = $this->dataDir . DIRECTORY_SEPARATOR . $fileName;
             if (is_file($path)) {
@@ -1231,6 +1280,631 @@ class GameDataService
         unset($item);
 
         return $antiqueIds;
+    }
+
+    /**
+     * Build the standalone Dota 2 Base game catalog (shop items & recipes, neutral items,
+     * and the complete Dota 2 hero roster) strictly separate from Dark Carnival event data.
+     *
+     * @param array<string, mixed>  $rawBaseItems
+     * @param array<string, string> $locTokens
+     * @param array<string, string> $englishItemNames
+     *
+     * @return array<string, mixed>
+     */
+    private function buildDota2Catalog(array $rawBaseItems, array $locTokens, array $englishItemNames): array
+    {
+        $baseRecipesByResult = [];
+        $referencedComponents = [];
+
+        // 1. Parse all non-obsolete Dota 2 base recipes
+        foreach ($rawBaseItems as $key => $data) {
+            if (! is_array($data)) {
+                continue;
+            }
+            $isRecipe = (($data['ItemRecipe'] ?? '0') === '1') || isset($data['ItemRequirements']);
+            if (! $isRecipe || (($data['IsObsolete'] ?? '0') === '1')) {
+                continue;
+            }
+            $resultId = (string) ($data['ItemResult'] ?? '');
+            if ($resultId === '') {
+                continue;
+            }
+
+            $baseCost = (int) ($data['ItemCost'] ?? 0);
+            $extraRecipeCost = 0;
+            $paths = [];
+
+            if (isset($data['ItemRequirements']) && is_array($data['ItemRequirements'])) {
+                foreach ($data['ItemRequirements'] as $reqLine) {
+                    if (! is_string($reqLine)) {
+                        continue;
+                    }
+                    $parts = array_filter(array_map('trim', explode(';', $reqLine)), static fn (string $p): bool => $p !== '');
+                    $path = [];
+                    $pathExtraRecipeCost = 0;
+                    foreach ($parts as $part) {
+                        $isOptional = str_ends_with($part, '*');
+                        $cleanId = rtrim($part, '*');
+                        if ($cleanId === '') {
+                            continue;
+                        }
+                        if (str_starts_with($cleanId, 'item_recipe_')) {
+                            $refRecipe = $rawBaseItems[$cleanId] ?? null;
+                            if (is_array($refRecipe) && isset($refRecipe['ItemCost']) && is_numeric($refRecipe['ItemCost'])) {
+                                $pathExtraRecipeCost += (int) $refRecipe['ItemCost'];
+                            }
+                            continue;
+                        }
+                        $referencedComponents[$cleanId] = true;
+                        $path[] = [
+                            'id'       => $cleanId,
+                            'name'     => $this->resolveBaseItemName($cleanId, $englishItemNames),
+                            'optional' => $isOptional,
+                        ];
+                    }
+                    if ($path !== []) {
+                        $paths[] = $path;
+                        if ($pathExtraRecipeCost > $extraRecipeCost) {
+                            $extraRecipeCost = $pathExtraRecipeCost;
+                        }
+                    }
+                }
+            }
+
+            if ($paths === []) {
+                continue;
+            }
+
+            $baseRecipesByResult[$resultId] = [
+                'id'       => (string) $key,
+                'origin'   => 'base',
+                'cost'     => $baseCost + $extraRecipeCost,
+                'obsolete' => false,
+                'paths'    => $paths,
+            ];
+        }
+
+        // Optional neutral_items.txt tier map (Tier 1..5)
+        $neutralTierMap = $this->parseNeutralTiers();
+        $hasNeutralTierFile = $neutralTierMap !== [];
+
+        $roshanDrops = [
+            'item_aegis'           => true,
+            'item_cheese'          => true,
+            'item_refresher_shard' => true,
+            'item_roshans_banner'  => true,
+        ];
+        $consumableIds = [
+            'item_tango'           => true,
+            'item_clarity'         => true,
+            'item_flask'           => true,
+            'item_enchanted_mango' => true,
+            'item_faerie_fire'     => true,
+            'item_blood_grenade'   => true,
+            'item_dust'            => true,
+            'item_smoke_of_deceit' => true,
+            'item_ward_observer'   => true,
+            'item_ward_sentry'     => true,
+            'item_ward_dispenser'  => true,
+            'item_tpscroll'        => true,
+            'item_bottle'          => true,
+            'item_aghanims_shard'  => true,
+            'item_famango'         => true,
+            'item_great_famango'   => true,
+            'item_greater_famango' => true,
+            'item_aegis'           => true,
+            'item_cheese'          => true,
+            'item_refresher_shard' => true,
+            'item_roshans_banner'  => true,
+        ];
+
+        $dotaItemsById = [];
+        $neutralsById  = [];
+
+        // 2. Parse Dota 2 shop items and neutral items from items_base.txt
+        foreach ($rawBaseItems as $key => $data) {
+            if (! is_array($data) || ! str_starts_with((string) $key, 'item_')) {
+                continue;
+            }
+            $id = (string) $key;
+            if (str_starts_with($id, 'item_recipe_') || (($data['IsObsolete'] ?? '0') === '1')) {
+                continue;
+            }
+
+            $isNeutralActive  = (($data['ItemIsNeutralActiveDrop'] ?? '0') === '1');
+            $isNeutralPassive = (($data['ItemIsNeutralPassiveDrop'] ?? '0') === '1');
+
+            if ($isNeutralActive || $isNeutralPassive) {
+                $neutralKind = $isNeutralPassive ? 'enhancement' : 'artifact';
+                $tierInfo = $neutralTierMap[$id] ?? null;
+                $name = $this->resolveBaseItemName($id, $englishItemNames);
+                $stats = $this->normalizeAbilityValues($data['AbilityValues'] ?? [], []);
+
+                $neutral = [
+                    'id'                  => $id,
+                    'name'                => $name,
+                    'notes'               => $neutralKind === 'enhancement'
+                        ? 'Encantamiento neutral pasivo de Dota 2.'
+                        : 'Artefacto neutral de Dota 2.',
+                    'source'              => 'dota2_neutral',
+                    'category'            => 'neutral',
+                    'neutralKind'         => $neutralKind,
+                    'tier'                => $tierInfo['tier'] ?? null,
+                    'activeInNeutralPool' => $hasNeutralTierFile ? ($tierInfo !== null) : true,
+                    'isAntique'           => false,
+                    'isTome'              => false,
+                    'isObsolete'          => false,
+                    'cost'                => 0,
+                    'totalCost'           => 0,
+                    'quality'             => isset($data['ItemQuality']) ? (string) $data['ItemQuality'] : null,
+                    'behavior'            => $this->parseBehavior($data['AbilityBehavior'] ?? null),
+                    'cooldown'            => isset($data['AbilityCooldown']) ? (string) $data['AbilityCooldown'] : null,
+                    'manaCost'            => isset($data['AbilityManaCost']) ? (string) $data['AbilityManaCost'] : null,
+                    'castRange'           => isset($data['AbilityCastRange']) ? (string) $data['AbilityCastRange'] : null,
+                    'texture'             => isset($data['AbilityTextureName']) ? (string) $data['AbilityTextureName'] : null,
+                    'icon'                => $this->resolveItemIcon($id, isset($data['AbilityTextureName']) ? (string) $data['AbilityTextureName'] : null, false),
+                    'stats'               => $stats,
+                    'levelsOverride'      => [],
+                    'hasScaling'          => false,
+                    'recipe'              => null,
+                    'usedIn'              => [],
+                    'activeInEvent'       => true,
+                    'heroAvailability'    => 'all',
+                    'availableHeroes'     => [],
+                ];
+
+                $rawDesc = $locTokens["dota_tooltip_ability_{$id}_description"] ?? null;
+                $rawLore = $locTokens["dota_tooltip_ability_{$id}_lore"] ?? null;
+                $neutral['descriptionSections'] = $rawDesc !== null ? $this->formatDescriptionSections($rawDesc, $neutral) : [];
+                $neutral['lore'] = $rawLore !== null ? trim(strip_tags($rawLore)) : null;
+
+                $neutralsById[$id] = $neutral;
+                continue;
+            }
+
+            $cost = isset($data['ItemCost']) && is_numeric($data['ItemCost']) ? (int) $data['ItemCost'] : 0;
+            $purchasable = (($data['ItemPurchasable'] ?? '1') !== '0');
+            $hasRecipe = isset($baseRecipesByResult[$id]);
+            $isUsedInRecipe = isset($referencedComponents[$id]);
+
+            if (! $hasRecipe && ! $isUsedInRecipe && ! ($purchasable && $cost > 0) && ! isset($roshanDrops[$id])) {
+                continue;
+            }
+
+            $shopTags = strtolower((string) ($data['ItemShopTags'] ?? ''));
+            if ($hasRecipe) {
+                $category = 'craftable';
+            } elseif (isset($consumableIds[$id]) || str_contains($shopTags, 'consumable')) {
+                $category = 'consumable';
+            } else {
+                $category = 'component';
+            }
+
+            $name = $this->resolveBaseItemName($id, $englishItemNames);
+            $stats = $this->normalizeAbilityValues($data['AbilityValues'] ?? [], []);
+
+            $item = [
+                'id'                  => $id,
+                'name'                => $name,
+                'notes'               => null,
+                'source'              => 'dota2_base',
+                'category'            => $category,
+                'isAntique'           => false,
+                'isTome'              => false,
+                'tomeAbility'         => null,
+                'isObsolete'          => false,
+                'excludeInCraftables' => false,
+                'cost'                => $cost,
+                'totalCost'           => $cost,
+                'quality'             => isset($data['ItemQuality']) ? (string) $data['ItemQuality'] : null,
+                'behavior'            => $this->parseBehavior($data['AbilityBehavior'] ?? null),
+                'cooldown'            => isset($data['AbilityCooldown']) ? (string) $data['AbilityCooldown'] : null,
+                'manaCost'            => isset($data['AbilityManaCost']) ? (string) $data['AbilityManaCost'] : null,
+                'castRange'           => isset($data['AbilityCastRange']) ? (string) $data['AbilityCastRange'] : null,
+                'disassemble'         => isset($data['ItemDisassembleRule']) ? (string) $data['ItemDisassembleRule'] : null,
+                'texture'             => isset($data['AbilityTextureName']) ? (string) $data['AbilityTextureName'] : null,
+                'icon'                => $this->resolveItemIcon($id, isset($data['AbilityTextureName']) ? (string) $data['AbilityTextureName'] : null, false),
+                'stats'               => $stats,
+                'levelsOverride'      => [],
+                'hasScaling'          => false,
+                'recipe'              => $baseRecipesByResult[$id] ?? null,
+                'usedIn'              => [],
+                'activeInEvent'       => true,
+                'heroAvailability'    => 'all',
+                'availableHeroes'     => [],
+            ];
+
+            $rawDesc = $locTokens["dota_tooltip_ability_{$id}_description"] ?? null;
+            $rawLore = $locTokens["dota_tooltip_ability_{$id}_lore"] ?? null;
+            $item['descriptionSections'] = $rawDesc !== null ? $this->formatDescriptionSections($rawDesc, $item) : [];
+            $item['lore'] = $rawLore !== null ? trim(strip_tags($rawLore)) : null;
+
+            $dotaItemsById[$id] = $item;
+        }
+
+        // 3. Build reverse usedIn links and sync component names for Dota 2 base items
+        foreach ($dotaItemsById as $resultId => $item) {
+            $recipe = $item['recipe'];
+            if ($recipe === null || $recipe['obsolete']) {
+                continue;
+            }
+            $seenForResult = [];
+            foreach ($recipe['paths'] as $pIdx => $path) {
+                foreach ($path as $cIdx => $comp) {
+                    $compId = $comp['id'];
+                    if (! isset($dotaItemsById[$compId])) {
+                        continue;
+                    }
+                    $dotaItemsById[$resultId]['recipe']['paths'][$pIdx][$cIdx]['name'] = $dotaItemsById[$compId]['name'];
+                    if (! isset($seenForResult[$compId])) {
+                        $seenForResult[$compId] = true;
+                        $dotaItemsById[$compId]['usedIn'][] = [
+                            'id'           => $resultId,
+                            'name'         => $item['name'],
+                            'recipeCost'   => $recipe['cost'],
+                            'recipeOrigin' => 'base',
+                            'category'     => $item['category'],
+                        ];
+                    }
+                }
+            }
+        }
+
+        // 4. Compute recursive total gold costs & pathCosts
+        $this->computeTotalCosts($dotaItemsById);
+
+        // 5. Build sorted collections
+        $dotaItems = array_values($dotaItemsById);
+        usort($dotaItems, static fn (array $a, array $b): int => strcasecmp($a['name'], $b['name']));
+
+        $dotaNeutrals = array_values($neutralsById);
+        usort($dotaNeutrals, static function (array $a, array $b): int {
+            $ta = $a['tier'] ?? 99;
+            $tb = $b['tier'] ?? 99;
+            if ($ta !== $tb) {
+                return $ta <=> $tb;
+            }
+            if ($a['neutralKind'] !== $b['neutralKind']) {
+                return $a['neutralKind'] === 'artifact' ? -1 : 1;
+            }
+            return strcasecmp($a['name'], $b['name']);
+        });
+
+        $dotaRecipeComponents = [];
+        foreach ($dotaItemsById as $it) {
+            if ($it['usedIn'] !== []) {
+                $dotaRecipeComponents[] = [
+                    'id'          => $it['id'],
+                    'name'        => $it['name'],
+                    'icon'        => $it['icon'],
+                    'category'    => $it['category'],
+                    'cost'        => $it['totalCost'],
+                    'usedInCount' => count($it['usedIn']),
+                ];
+            }
+        }
+        usort($dotaRecipeComponents, static function (array $a, array $b): int {
+            if ($a['usedInCount'] !== $b['usedInCount']) {
+                return $b['usedInCount'] <=> $a['usedInCount'];
+            }
+            return strcasecmp($a['name'], $b['name']);
+        });
+
+        // 6. Parse complete Dota 2 Base Hero roster (npc_heroes.txt if present, fallback to Dota2HeroRoster)
+        $dotaHeroes = $this->parseDota2BaseHeroes();
+        $patchInfo  = $this->resolveDota2PatchInfo();
+
+        $craftableCount = count(array_filter($dotaItems, static fn (array $it): bool => $it['recipe'] !== null && ! $it['recipe']['obsolete']));
+        $artifactCount = count(array_filter($dotaNeutrals, static fn (array $n): bool => $n['neutralKind'] === 'artifact'));
+        $enhancementCount = count(array_filter($dotaNeutrals, static fn (array $n): bool => $n['neutralKind'] === 'enhancement'));
+        $heroesSource = ($dotaHeroes[0]['source'] ?? 'roster');
+
+        return [
+            'patch' => $patchInfo,
+            'summary' => [
+                'totalItems'          => count($dotaItems),
+                'craftableRecipes'    => $craftableCount,
+                'totalNeutrals'       => count($dotaNeutrals),
+                'neutralArtifacts'    => $artifactCount,
+                'neutralEnhancements' => $enhancementCount,
+                'hasNeutralTiers'     => $hasNeutralTierFile,
+                'totalHeroes'         => count($dotaHeroes),
+                'heroesSource'        => $heroesSource,
+                'recipeComponents'    => count($dotaRecipeComponents),
+                'patchVersion'        => $patchInfo['version'],
+            ],
+            'items'            => $dotaItems,
+            'neutrals'         => $dotaNeutrals,
+            'heroes'           => $dotaHeroes,
+            'recipeComponents' => $dotaRecipeComponents,
+        ];
+    }
+
+    /**
+     * Detect the current Dota 2 patch version from extracted game files:
+     * 1. dota_patch.json (explicit metadata exported by sync-dota2.ps1)
+     * 2. patchnotes_english.txt (official Valve DOTA_Patch_X_YYz tokens)
+     * 3. steam.inf (ClientVersion & VersionDate)
+     * 4. abilities_english.txt (fallback: highest // 7.XX patch marker)
+     *
+     * @return array{version: string|null, clientVersion: string|null, versionDate: string|null, source: string}
+     */
+    private function resolveDota2PatchInfo(): array
+    {
+        $version = null;
+        $clientVersion = null;
+        $versionDate = null;
+        $source = 'unknown';
+
+        // Read steam.inf metadata if present (ClientVersion, VersionDate)
+        $steamInfPath = $this->dataDir . DIRECTORY_SEPARATOR . self::SOURCE_FILES['steam_inf'];
+        if (is_file($steamInfPath)) {
+            $inf = (string) @file_get_contents($steamInfPath);
+            if (preg_match('/^ClientVersion\s*=\s*(\S+)/m', $inf, $m)) {
+                $clientVersion = trim($m[1]);
+            }
+            if (preg_match('/^VersionDate\s*=\s*(.+)$/m', $inf, $m)) {
+                $versionDate = trim($m[1]);
+            }
+        }
+
+        // 1. Explicit dota_patch.json
+        $patchJsonPath = $this->dataDir . DIRECTORY_SEPARATOR . self::SOURCE_FILES['dota_patch'];
+        if (is_file($patchJsonPath)) {
+            $raw = @file_get_contents($patchJsonPath);
+            if (is_string($raw)) {
+                $decoded = json_decode($raw, true);
+                if (is_array($decoded)) {
+                    if (! empty($decoded['patch']) && is_string($decoded['patch'])) {
+                        $version = trim($decoded['patch']);
+                        $source = 'dota_patch.json';
+                    }
+                    if (! empty($decoded['clientVersion']) && is_string($decoded['clientVersion'])) {
+                        $clientVersion = trim($decoded['clientVersion']);
+                    }
+                    if (! empty($decoded['versionDate']) && is_string($decoded['versionDate'])) {
+                        $versionDate = trim($decoded['versionDate']);
+                    }
+                }
+            }
+        }
+
+        // 2. Official patchnotes_english.txt (highest DOTA_Patch_7_42b token)
+        if ($version === null) {
+            $pnPath = $this->dataDir . DIRECTORY_SEPARATOR . self::SOURCE_FILES['patchnotes_en'];
+            if (is_file($pnPath)) {
+                $pn = (string) @file_get_contents($pnPath);
+                if (preg_match_all('/"DOTA_Patch_(\d+)_(\d+)([a-z]?)(?:_|")/i', $pn, $matches, PREG_SET_ORDER)) {
+                    $best = $this->pickHighestDotaPatch($matches);
+                    if ($best !== null) {
+                        $version = $best;
+                        $source = 'patchnotes_english.txt';
+                    }
+                }
+            }
+        }
+
+        // 3. Fallback: highest 7.XX comment/marker in abilities_english.txt
+        if ($version === null) {
+            $abPath = $this->dataDir . DIRECTORY_SEPARATOR . self::SOURCE_FILES['loc_ab_en'];
+            if (is_file($abPath)) {
+                $ab = (string) @file_get_contents($abPath);
+                if (preg_match_all('/\b(7)\.(\d{2})([a-z]?)\b/', $ab, $matches, PREG_SET_ORDER)) {
+                    $best = $this->pickHighestDotaPatch($matches);
+                    if ($best !== null) {
+                        $version = $best;
+                        $source = 'abilities_english.txt';
+                    }
+                }
+            }
+        }
+
+        // 4. Fallback to steam.inf ClientVersion if still unknown
+        if ($version === null && $clientVersion !== null) {
+            $version = 'Build ' . $clientVersion;
+            $source = 'steam.inf';
+        }
+
+        return [
+            'version'       => $version,
+            'clientVersion' => $clientVersion,
+            'versionDate'   => $versionDate,
+            'source'        => $source,
+        ];
+    }
+
+    /**
+     * @param list<array<int, string>> $matches
+     */
+    private function pickHighestDotaPatch(array $matches): ?string
+    {
+        $bestScore = -1;
+        $bestLabel = null;
+        foreach ($matches as $m) {
+            $major = (int) $m[1];
+            $minor = (int) $m[2];
+            $letter = strtolower($m[3] ?? '');
+            $letterScore = $letter !== '' ? (ord($letter) - ord('a') + 1) : 0;
+            $score = ($major * 100000) + ($minor * 100) + $letterScore;
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $bestLabel = "{$major}.{$minor}{$letter}";
+            }
+        }
+        return $bestLabel;
+    }
+
+    /**
+     * Parse optional extraido/neutral_items.txt to obtain official Tier 1..5 membership.
+     *
+     * @return array<string, array{tier: int}>
+     */
+    private function parseNeutralTiers(): array
+    {
+        $raw = $this->loadRootBlock('neutral_items');
+        if ($raw === []) {
+            return [];
+        }
+
+        $tiers = [];
+        foreach ($raw as $tierKey => $tierBlock) {
+            if (! is_array($tierBlock) || ! is_numeric((string) $tierKey)) {
+                continue;
+            }
+            $tierNum = (int) $tierKey;
+            foreach (['items', 'enhancements'] as $subKey) {
+                $list = $tierBlock[$subKey] ?? [];
+                if (! is_array($list)) {
+                    continue;
+                }
+                foreach ($list as $itemId => $enabled) {
+                    if ((string) $enabled !== '0') {
+                        $tiers[(string) $itemId] = ['tier' => $tierNum];
+                    }
+                }
+            }
+        }
+
+        return $tiers;
+    }
+
+    /**
+     * Parse full Dota 2 hero roster from extraido/npc_heroes.txt if present,
+     * falling back to Dota2HeroRoster::all() so all 126 Dota 2 heroes are available immediately.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function parseDota2BaseHeroes(): array
+    {
+        $fallback = Dota2HeroRoster::all();
+        $rawBaseHeroes = $this->loadRootBlock('base_heroes');
+        $heroes = [];
+
+        $attrMap = [
+            'DOTA_ATTRIBUTE_STRENGTH'     => 'strength',
+            'DOTA_ATTRIBUTE_AGILITY'      => 'agility',
+            'DOTA_ATTRIBUTE_INTELLECT'    => 'intelligence',
+            'DOTA_ATTRIBUTE_ALL'          => 'universal',
+        ];
+        $atkMap = [
+            'DOTA_UNIT_CAP_MELEE_ATTACK'  => 'Melee',
+            'DOTA_UNIT_CAP_RANGED_ATTACK' => 'Ranged',
+        ];
+
+        if ($rawBaseHeroes !== []) {
+            foreach ($rawBaseHeroes as $heroId => $data) {
+                if (! is_array($data) || ! str_starts_with((string) $heroId, 'npc_dota_hero_')) {
+                    continue;
+                }
+                if (in_array((string) $heroId, ['npc_dota_hero_base', 'npc_dota_hero_target_dummy'], true)) {
+                    continue;
+                }
+                if (($data['Enabled'] ?? '1') === '0') {
+                    continue;
+                }
+                $shortId = (string) preg_replace('/^npc_dota_hero_/', '', (string) $heroId);
+                $fb = $fallback[$shortId] ?? null;
+
+                $primaryAttr = $attrMap[(string) ($data['AttributePrimary'] ?? '')] ?? ($fb[1] ?? 'universal');
+                $attackType  = $atkMap[(string) ($data['AttackCapabilities'] ?? '')] ?? ($fb[2] ?? 'Melee');
+                $rolesRaw    = isset($data['Role']) ? (string) $data['Role'] : '';
+                $roles       = $rolesRaw !== '' ? array_values(array_filter(array_map('trim', explode(',', $rolesRaw)))) : [];
+
+                $heroes[$shortId] = [
+                    'id'          => (string) $heroId,
+                    'shortId'     => $shortId,
+                    'name'        => $fb[0] ?? $this->humanizeHeroName($shortId),
+                    'icon'        => $this->lookupIcon(["heroes/npc_dota_hero_{$shortId}_png.png", "heroes/npc_dota_hero_{$shortId}.png"]),
+                    'primaryAttr' => $primaryAttr,
+                    'attackType'  => $attackType,
+                    'roles'       => $roles,
+                    'complexity'  => isset($data['Complexity']) && is_numeric($data['Complexity']) ? (int) $data['Complexity'] : null,
+                    'moveSpeed'   => isset($data['MovementSpeed']) && is_numeric($data['MovementSpeed']) ? (int) $data['MovementSpeed'] : null,
+                    'baseStr'     => isset($data['AttributeBaseStrength']) && is_numeric($data['AttributeBaseStrength']) ? (int) $data['AttributeBaseStrength'] : null,
+                    'baseAgi'     => isset($data['AttributeBaseAgility']) && is_numeric($data['AttributeBaseAgility']) ? (int) $data['AttributeBaseAgility'] : null,
+                    'baseInt'     => isset($data['AttributeBaseIntelligence']) && is_numeric($data['AttributeBaseIntelligence']) ? (int) $data['AttributeBaseIntelligence'] : null,
+                    'source'      => 'npc_heroes',
+                ];
+            }
+        }
+
+        if ($heroes === []) {
+            foreach ($fallback as $shortId => [$name, $primaryAttr, $attackType]) {
+                $heroes[$shortId] = [
+                    'id'          => 'npc_dota_hero_' . $shortId,
+                    'shortId'     => $shortId,
+                    'name'        => $name,
+                    'icon'        => $this->lookupIcon(["heroes/npc_dota_hero_{$shortId}_png.png", "heroes/npc_dota_hero_{$shortId}.png"]),
+                    'primaryAttr' => $primaryAttr,
+                    'attackType'  => $attackType,
+                    'roles'       => [],
+                    'complexity'  => null,
+                    'moveSpeed'   => null,
+                    'baseStr'     => null,
+                    'baseAgi'     => null,
+                    'baseInt'     => null,
+                    'source'      => 'roster',
+                ];
+            }
+        }
+
+        $list = array_values($heroes);
+        usort($list, static fn (array $a, array $b): int => strcasecmp($a['name'], $b['name']));
+        return $list;
+    }
+
+    /**
+     * Load official English display names for Dota 2 items from abilities_english.txt.
+     *
+     * @return array<string, string>
+     */
+    private function loadEnglishItemNames(): array
+    {
+        $path = $this->dataDir . DIRECTORY_SEPARATOR . self::SOURCE_FILES['loc_ab_en'];
+        if (! is_file($path)) {
+            return [];
+        }
+        $content = file_get_contents($path);
+        if ($content === false) {
+            return [];
+        }
+        if (str_starts_with($content, "\xEF\xBB\xBF")) {
+            $content = substr($content, 3);
+        }
+
+        $names = [];
+        if (preg_match_all('/"DOTA_Tooltip_[Aa]bility_(item_[a-zA-Z0-9_]+)"\s+"((?:[^"\\\\]|\\\\.)*)"/u', $content, $matches, PREG_SET_ORDER)) {
+            foreach ($matches as $m) {
+                $id = strtolower($m[1]);
+                if (isset($names[$id]) || str_ends_with($id, '_description') || str_ends_with($id, '_lore')) {
+                    continue;
+                }
+                $val = trim(stripcslashes($m[2]));
+                if ($val !== '') {
+                    $names[$id] = $val;
+                }
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * Resolve display name for a Dota 2 base/neutral item (preserving leveled names like Dagon 1..5).
+     *
+     * @param array<string, string> $englishItemNames
+     */
+    private function resolveBaseItemName(string $id, array $englishItemNames): string
+    {
+        if (preg_match('/^item_dagon(?:_([2-5]))?$/', $id, $m) === 1) {
+            $lvl = $m[1] ?? '1';
+            return "Dagon (Level {$lvl})";
+        }
+        if (isset($englishItemNames[strtolower($id)])) {
+            return $englishItemNames[strtolower($id)];
+        }
+        return $this->humanizeItemId($id);
     }
 
     /**
